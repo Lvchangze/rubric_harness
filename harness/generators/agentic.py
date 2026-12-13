@@ -2180,13 +2180,16 @@ class AgenticGenerator(RubricGenerator):
         """
         from ..eval.judge import JUDGE_SYSTEM, build_judge_prompt  # noqa: PLC0415
 
+        v3 = (self.config.contrast_variant or "v1") == "v3"
+        has_ref = bool((run.example.reference_answer or "").strip())
         facts = [c.description for c in rubric.items][:16]
         chosen: list[_Candidate] = []
         async with _stage(run, "contrast") as rec:
+            sim_system = P.SIMULATE_SYSTEM_V3 + P.CONTRAST_EXAMPLE_SCOPE if v3 else P.SIMULATE_SYSTEM
             sim = await self._chat_json(
                 run,
                 P.build_simulate_user(run.example.question, facts),
-                system=P.SIMULATE_SYSTEM,
+                system=sim_system,
                 expect="object",
                 max_tokens=_MAX_TOKENS["simulate"],
                 tag="gen:agentic:simulate",
@@ -2201,17 +2204,51 @@ class AgenticGenerator(RubricGenerator):
             if not good or not tempting:
                 raise ValueError("simulation returned no usable responses")
 
+            if v3:
+                low, high, draft_min, draft_max = contrast_v3_budget(len(rubric.items), has_reference=has_ref)
+                max_pitfalls = max(1, int(high * float(self.config.max_pitfall_fraction)))
+                varied_cats = len({c.category for c in rubric.items}) > 1
+                draft_facts = (
+                    [f"[{c.category.value}] {c.description}" for c in rubric.items][:16]
+                    if varied_cats else facts
+                )
+                anchors = sorted(question_anchors(run.example.question, run.example.reference_answer))
+                draft_user = P.build_contrast_draft_user(
+                    run.example.question, draft_facts, good, tempting,
+                    n_min=draft_min, n_max=draft_max, anchors=anchors, max_pitfalls=max_pitfalls,
+                )
+                draft_system = P.CONTRAST_DRAFT_SYSTEM_V3 + P.CONTRAST_EXAMPLE_SCOPE
+                cand_cap = draft_max + 2
+            else:
+                low, high = int(self.config.contrast_min_items), int(self.config.contrast_max_items)
+                draft_min, draft_max = 6, 9
+                draft_user = P.build_contrast_draft_user(run.example.question, facts, good, tempting)
+                draft_system = P.CONTRAST_DRAFT_SYSTEM
+                cand_cap = 10
+
             raw = await self._chat_json(
                 run,
-                P.build_contrast_draft_user(run.example.question, facts, good, tempting),
-                system=P.CONTRAST_DRAFT_SYSTEM,
+                draft_user,
+                system=draft_system,
                 expect="array",
                 max_tokens=_MAX_TOKENS["contrast"],
                 tag="gen:agentic:contrast_draft",
             )
-            cands = _parse_candidates(raw)[:10]
+            cands = _parse_candidates(raw)[:cand_cap]
             if not cands:
                 raise ValueError("contrastive draft returned no usable criteria")
+
+            draft_snapshot = [
+                {"title": c.title, "description": c.description, "category": c.category.value, "weight": int(c.weight)}
+                for c in cands
+            ]
+            if v3:
+                normal_req = str(sim.get("request_type") or "normal").lower() == "normal"
+                explicit_brevity = bool(_EXPLICIT_BREVITY_RE.search(run.example.question or ""))
+                style_flags = [
+                    normalise_contrast_v3_candidate(c, normal_request=normal_req, explicit_brevity=explicit_brevity)
+                    for c in cands
+                ]
 
             statements = [Criterion(title="", description=c.description, weight=3) for c in cands]
             texts = [("good", good)] + [(f"tempting_{i + 1}", t["text"]) for i, t in enumerate(tempting)]
@@ -2228,32 +2265,49 @@ class AgenticGenerator(RubricGenerator):
                 )
                 truth[name] = _truth_vector(parsed, len(statements))
 
-            separating, ties = [], []
-            for i, cand in enumerate(cands):
-                if truth["good"][i] is not True:
-                    continue
-                if any(truth[name][i] is False for name, _ in texts[1:]):
-                    cand.weight = max(int(cand.weight), 4)
-                    separating.append(cand)
-                else:
-                    cand.weight = min(int(cand.weight), 3)
-                    ties.append(cand)
-            separating.sort(key=lambda c: -int(c.weight))
-            ties.sort(key=lambda c: (c.category is not Category.ESSENTIAL, -int(c.weight)))
-            low, high = int(self.config.contrast_min_items), int(self.config.contrast_max_items)
-            chosen = separating[:high]
-            if len(chosen) < low:
-                chosen += ties[: low - len(chosen)]
-            if not separating or not chosen:
+            if v3:
+                chosen, n_sep, n_ties = select_contrast_v3(
+                    cands, truth, [name for name, _ in texts[1:]], style_flags,
+                    low=low, high=high, has_reference=has_ref,
+                    max_pitfall_fraction=float(self.config.max_pitfall_fraction),
+                )
+            else:
+                separating, ties = [], []
+                for i, cand in enumerate(cands):
+                    if truth["good"][i] is not True:
+                        continue
+                    if any(truth[name][i] is False for name, _ in texts[1:]):
+                        cand.weight = max(int(cand.weight), 4)
+                        separating.append(cand)
+                    else:
+                        cand.weight = min(int(cand.weight), 3)
+                        ties.append(cand)
+                separating.sort(key=lambda c: -int(c.weight))
+                ties.sort(key=lambda c: (c.category is not Category.ESSENTIAL, -int(c.weight)))
+                chosen = separating[:high]
+                if len(chosen) < low:
+                    chosen += ties[: low - len(chosen)]
+                n_sep, n_ties = len(separating), len(ties)
+            if not n_sep or not chosen:
                 raise ValueError("no draft criterion separated the simulated responses")
-            rec["input"] = {"n_facts": len(facts), "request_type": sim.get("request_type"),
-                            "flaws": [t["flaw"] for t in tempting]}
+            rec["input"] = {
+                "variant": self.config.contrast_variant, "n_facts": len(facts),
+                "request_type": sim.get("request_type"), "flaws": [t["flaw"] for t in tempting],
+                "budget": {"low": low, "high": high, "draft_min": draft_min, "draft_max": draft_max,
+                           "has_reference": has_ref},
+            }
             rec["output"] = {
                 "draft": [c.description for c in cands],
+                "draft_items": draft_snapshot,
                 "truth": truth,
-                "n_separating": len(separating),
-                "n_ties": len(ties),
+                "n_separating": n_sep,
+                "n_ties": n_ties,
                 "kept": [c.description for c in chosen],
+                "kept_items": [
+                    {"title": c.title, "description": c.description, "category": c.category.value,
+                     "weight": int(c.weight)}
+                    for c in chosen
+                ],
             }
         if not chosen:
             return rubric
@@ -2455,9 +2509,8 @@ class AgenticToolsGenerator(AgenticGenerator):
             )
 
 
-@register
-class AgenticToolsContrast2Generator(AgenticGenerator):
-    """The contrastive stage with ``keep_upstream``, run on finished ``agentic-tools`` rubrics.
+class _ContrastFromFileGenerator(AgenticGenerator):
+    """Run only the contrastive stage on finished ``agentic-tools`` rubrics.
 
     The upstream is read from ``base_path`` (an ``agentic-tools`` rubrics jsonl)
     rather than re-run: a re-run re-draws every call that failed the first time
@@ -2466,14 +2519,16 @@ class AgenticToolsContrast2Generator(AgenticGenerator):
     stage cannot improve keeps that rubric, marked ``contrast_applied: False``.
     """
 
-    name = "agentic-tools-contrast2"
+    default_keep_upstream: int = 0
+    default_contrast_variant: str = "v1"
 
     def __init__(self, engine: LLMEngine | None = None, *, base_path: str | Path = "", **kwargs: Any) -> None:
         kwargs["enable_tools"] = False
         kwargs["contrast_final"] = True
+        kwargs.setdefault("contrast_variant", self.default_contrast_variant)
         super().__init__(engine=engine, **kwargs)
-        if self.config.contrast_keep_upstream <= 0:
-            self.config = replace(self.config, contrast_keep_upstream=2)
+        if self.default_keep_upstream > 0 and self.config.contrast_keep_upstream <= 0:
+            self.config = replace(self.config, contrast_keep_upstream=self.default_keep_upstream)
         self._base: dict[str, dict[str, Any]] = {}
         if base_path:
             with open(base_path, encoding="utf-8") as fh:
@@ -2484,8 +2539,9 @@ class AgenticToolsContrast2Generator(AgenticGenerator):
                     rubric = row.get("rubric") or {}
                     if row.get("uid") and rubric.get("items"):
                         self._base.setdefault(row["uid"], rubric)
-        logger.info("%s: %d base rubrics from %s; keeps %d upstream criteria in %s",
-                    self.name, len(self._base), base_path, self.config.contrast_keep_upstream,
+        logger.info("%s (variant=%s): %d base rubrics from %s; keeps %d upstream criteria in %s",
+                    self.name, self.config.contrast_variant, len(self._base), base_path,
+                    self.config.contrast_keep_upstream,
                     sorted(self.config.contrast_keep_upstream_domains) or "no domain")
 
     async def generate(self, example: Example) -> GenerationResult:
@@ -2524,9 +2580,228 @@ class AgenticToolsContrast2Generator(AgenticGenerator):
         )
 
 
+@register
+class AgenticToolsContrast2Generator(_ContrastFromFileGenerator):
+    """v1 contrastive stage + ``keep_upstream=2`` (historical RaR train arm)."""
+
+    name = "agentic-tools-contrast2"
+    default_keep_upstream = 2
+    default_contrast_variant = "v1"
+
+
+@register
+class AgenticToolsContrast3Generator(_ContrastFromFileGenerator):
+    """v3 contrastive stage: adaptive budget, legal weight bands, Pitfall restored, no blind upstream copy."""
+
+    name = "agentic-tools-contrast3"
+    default_keep_upstream = 0
+    default_contrast_variant = "v3"
+
+
 # ---------------------------------------------------------------------------
 # Parsing / post-processing
 # ---------------------------------------------------------------------------
+
+
+_STYLE_SCOPE_RE = re.compile(
+    r"\b("
+    r"concis\w*|brevity|brief(?:ly)?|padding|padded|verbose|verbosity|wordiness|"
+    r"stays?\s+on\s+(?:task|topic)|scope\s+discipline|"
+    r"unrequested\s+(?:background|elaboration|addition|detail|advice|digression|"
+    r"commentary|material|content|info\w*|management|treatment|explanation)|"
+    r"no\s+unrequested|avoids?\s+(?:adding\s+)?(?:unrequested|unnecessary|extraneous)"
+    r")\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_BREVITY_RE = re.compile(
+    r"\b("
+    r"concise|briefly|in\s+\d+\s+words|under\s+\d+\s+words|max(?:imum)?\s+\d+\s+words|"
+    r"\d+\s+sentences?|one\s+sentence|one\s+word|no\s+explanation|without\s+explanation|"
+    r"answer\s+only|short\s+answer\s+only"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def contrast_v3_budget(n_up: int, *, has_reference: bool) -> tuple[int, int, int, int]:
+    """Return ``(low, high, draft_min, draft_max)`` scaled to upstream checklist size.
+
+    When a reference answer exists (RaR train), the upstream checklist has already
+    been pruned against gold and ``_stage_scope``, so its size reflects question
+    complexity (r=0.47 med / 0.29 sci). Without a reference (RubricBench), the
+    upstream is ~1.4x larger answer-key prose and is scaled tighter.
+    """
+    n = max(1, int(n_up))
+    if has_reference:
+        high = max(3, min(12, int(round(0.8 * n))))
+        low = max(2, min(3, high))
+        draft_min = max(3, high - 2)
+        draft_max = min(14, high + 2)
+    else:
+        high = max(4, min(8, int(round(0.55 * n))))
+        low = 3
+        draft_min = max(4, high - 1)
+        draft_max = min(10, high + 2)
+    return low, high, draft_min, draft_max
+
+
+def clamp_category_weight(category: Category, weight: int) -> int:
+    """Clamp weight magnitude into the category's RaR band (Ess=5, Imp=3-4, Opt/Pit=1-2)."""
+    mag = abs(int(weight or 3))
+    if category is Category.ESSENTIAL:
+        return 5
+    if category is Category.IMPORTANT:
+        return max(3, min(4, mag))
+    return max(1, min(2, mag))
+
+
+def normalise_contrast_v3_candidate(
+    cand: _Candidate, *, normal_request: bool, explicit_brevity: bool
+) -> bool:
+    """Enforce positive polarity, demote generic style/restraint items, clamp weight band.
+
+    Returns ``True`` when the candidate is classified as a generic style/scope item.
+    """
+    if polarity_offence(cand.description, cand.category) is not None:
+        cand.description = positivise(cand.description, cand.category)
+    is_style = (
+        normal_request
+        and not explicit_brevity
+        and bool(_STYLE_SCOPE_RE.search(f"{cand.title} {cand.description}"))
+    )
+    if is_style:
+        cand.category = Category.OPTIONAL
+        cand.weight = min(2, max(1, abs(int(cand.weight or 1))))
+    cand.weight = clamp_category_weight(cand.category, cand.weight)
+    return is_style
+
+
+def _content_token_set(text: str) -> set[str]:
+    engine = _forensics()
+    low = (text or "").lower()
+    return set(engine.content_tokens(low)) | set(engine.number_re.findall(low))
+
+
+def select_contrast_v3(
+    cands: Sequence[_Candidate],
+    truth: Mapping[str, Sequence[bool | None]],
+    tempting_names: Sequence[str],
+    style_flags: Sequence[bool],
+    *,
+    low: int,
+    high: int,
+    has_reference: bool,
+    max_pitfall_fraction: float = 0.25,
+    dup_containment: float = 0.65,
+) -> tuple[list[_Candidate], int, int]:
+    """Pick up to ``high`` GOOD-passing criteria without inflating weights or dropping core facts.
+
+    Returns ``(chosen, n_separating, n_ties)``.
+    """
+    sep_entries: list[tuple[int, int, _Candidate, bool]] = []
+    ess_ties: list[tuple[int, _Candidate, bool]] = []
+    other_ties: list[tuple[int, _Candidate, bool]] = []
+    for i, cand in enumerate(cands):
+        if truth["good"][i] is not True:
+            continue
+        caught = sum(1 for name in tempting_names if truth[name][i] is False)
+        is_style = bool(style_flags[i]) if i < len(style_flags) else False
+        if caught > 0:
+            sep_entries.append((i, caught, cand, is_style))
+        elif cand.category is Category.ESSENTIAL:
+            ess_ties.append((i, cand, is_style))
+        else:
+            other_ties.append((i, cand, is_style))
+
+    sep_entries.sort(key=lambda e: (
+        -int(e[2].category is Category.ESSENTIAL),
+        -e[1],
+        -abs(int(e[2].weight)),
+        e[0],
+    ))
+    other_ties.sort(key=lambda e: (-abs(int(e[1].weight)), e[0]))
+
+    pitfall_cap = max(1, int(high * max_pitfall_fraction))
+    chosen: list[_Candidate] = []
+    chosen_toks: list[set[str]] = []
+    n_pitfalls = 0
+    n_style = 0
+
+    def try_add(cand: _Candidate, is_style: bool, limit: int) -> bool:
+        nonlocal n_pitfalls, n_style
+        if len(chosen) >= limit:
+            return False
+        if cand.category is Category.PITFALL and n_pitfalls >= pitfall_cap:
+            return False
+        if is_style and n_style >= 1:
+            return False
+        toks = _content_token_set(cand.description)
+        if toks:
+            for prev in chosen_toks:
+                denom = min(len(toks), len(prev))
+                if denom >= 3 and len(toks & prev) / denom >= dup_containment:
+                    return False
+        chosen.append(cand)
+        chosen_toks.append(toks)
+        if cand.category is Category.PITFALL:
+            n_pitfalls += 1
+        if is_style:
+            n_style += 1
+        return True
+
+    has_sep_essential = any(e[2].category is Category.ESSENTIAL for e in sep_entries)
+    reserve = min(2, len(ess_ties)) if has_reference else (1 if ess_ties and not has_sep_essential else 0)
+    sep_limit = max(1, high - reserve)
+
+    leftover_sep: list[tuple[int, int, _Candidate, bool]] = []
+    for entry in sep_entries:
+        if len(chosen) < sep_limit:
+            try_add(entry[2], entry[3], sep_limit)
+        else:
+            leftover_sep.append(entry)
+
+    # Core Essential deliverables that GOOD and TEMPTING both satisfied: keep up
+    # to `reserve` so an RL policy (or a non-tempting response) is still graded on them.
+    added_ess_ties = 0
+    for _, cand, is_style in ess_ties:
+        if added_ess_ties >= reserve:
+            break
+        if try_add(cand, is_style, high):
+            added_ess_ties += 1
+
+    for _, _, cand, is_style in leftover_sep:
+        try_add(cand, is_style, high)
+
+    if len(chosen) < low:
+        for _, cand, is_style in ess_ties:
+            if cand not in chosen and try_add(cand, is_style, low):
+                if len(chosen) >= low:
+                    break
+        for _, cand, is_style in other_ties:
+            if len(chosen) >= low:
+                break
+            try_add(cand, is_style, low)
+
+    # Bound p / (core + p) *after* trimming, not p / old_total. A
+    # three-item checklist cannot contain a Pitfall under a 25% cap.
+    core = sum(c.category is not Category.PITFALL for c in chosen)
+    frac = max(0.0, min(1.0, max_pitfall_fraction))
+    final_pit_cap = high if frac == 1 else int(core * frac / (1 - frac))
+    if sum(c.category is Category.PITFALL for c in chosen) > final_pit_cap:
+        trimmed: list[_Candidate] = []
+        kept_p = 0
+        for c in chosen:
+            if c.category is Category.PITFALL:
+                if kept_p >= final_pit_cap:
+                    continue
+                kept_p += 1
+            trimmed.append(c)
+        chosen = trimmed
+
+    sep_set = {id(e[2]) for e in sep_entries}
+    if not any(id(c) in sep_set for c in chosen):
+        return [], len(sep_entries), len(ess_ties) + len(other_ties)
+    return chosen, len(sep_entries), len(ess_ties) + len(other_ties)
 
 
 def keep_upstream(kept: Sequence[Any], upstream: Sequence[Any], k: int, *,

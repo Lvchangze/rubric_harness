@@ -40,7 +40,10 @@ generators:
   - agentic-tools
 
 llm:
-  model: GLM-5.3-H20-t2-copy
+  model: GLM-5.3-H20-zw-cz
+  # Switched from retired GLM-5.3-H20-t2-copy on 2026-12-03. Short-prompt probe
+  # on GLM-5.3-H20-zw-cz (8 instances): 14.16 rps at 128, 18.28 rps at 256 (0 errors).
+  # Concurrency stays at 128 until measured on real long-prompt contrast runs:
   # Re-measured per deployment, because concurrency does not transfer and too
   # high a setting degrades throughput without erroring. `probe_endpoint.py`,
   # 2026-09-22, on t2-copy:

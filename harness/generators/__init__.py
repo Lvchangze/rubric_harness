@@ -4,6 +4,8 @@ from .base import GenerationResult, RubricGenerator, REGISTRY, build_generator, 
 from . import shipped as _shipped  # noqa: F401 - import for registration side effect
 from . import single_pass as _single_pass  # noqa: F401
 from . import agentic as _agentic  # noqa: F401
+from . import contrast4 as _contrast4  # noqa: F401
+from . import contrast_guard as _contrast_guard  # noqa: F401
 
 __all__ = [
     "GenerationResult",

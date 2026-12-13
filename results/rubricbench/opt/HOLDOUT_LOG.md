@@ -16,13 +16,13 @@ not looking. They have not been looked at.
 
 | # | status | date | candidate | outcome |
 |---|---|---|---|---|
-| 1 | **unspent** | — | — | — |
+| 1 | **spent; not confirmed** | 2026-12-04 | `agentic-tools-contrast4` vs `baseline` | 315 vs 314 / 547; paired 55/54, p=1.00 |
 | 2 | **unspent** | — | — | — |
 | 3 | **unspent** | — | — | — |
 
-**Used: 0 of 3.**
+**Used: 1 of 3.** Two remain; neither is needed for this comparison.
 
-## Why nothing has been spent
+## Why the early rounds did not spend a look
 
 A holdout spend is only worth making for a candidate that beat `framed` on dev
 by enough to be worth confirming. No candidate did, in either round.
@@ -173,6 +173,140 @@ anything is scored.
 
 Three variants of the contrastive stage have now been tried on dev. Nothing on
 the holdout was computed or read. Still **0 of 3**.
+
+## Contrastive variant 4 (`contrast3`, 2026-12-03): rule fixed before the dev run
+
+`agentic-tools-contrast3` fixes the content regressions found in the RaR train
+audit of `contrast2`: `Pitfall` restored to the draft schema, `max(w, 4)`
+overwrite removed and replaced by category-legal weight bands (Essential 5,
+Important 3-4, Optional/Pitfall 1-2), adaptive budget scaled from upstream
+checklist size, generic style/restraint items capped at 1 Optional (weight 1-2)
+on normal requests, core Essential ties preserved instead of blindly appending
+`keep_upstream`, and explicit anchor preservation + short-answer tolerance
+(`SIMULATE_SYSTEM_V3` sha256 `38f3905ce59e`, `CONTRAST_DRAFT_SYSTEM_V3`
+`c7c30b8e3578`).
+
+`GLM-5.3-H20-t2-copy` is retired, so `GLM-5.3-H20-zw-cz` is used. To avoid
+mixing judges or drifting upstream rubrics, `contrast3` is run via
+`file-contrast3` on the exact saved `agentic-tools-contrast_prefinal_full.json`
+upstream, and the saved `baseline` and `agentic-tools-contrast2` rubrics are
+re-judged with `GLM-5.3-H20-zw-cz` on the same 600 dev cases. This is the
+fourth variant of the contrastive family.
+
+Rule, fixed before running:
+- Holdout spend rule is unchanged: no holdout spend unless `contrast3` beats
+  `baseline` on dev by Δ ≥ +0.037 with paired exact McNemar p < 0.05 (logged
+  here before scoring; tested at α/3 = 0.0167).
+- Gate to proceed to the full 28,720-question RaR train run (user-chosen plan):
+  (a) 200-question RaR train audit passes all structural checks (adaptivity,
+  category/weight spread, zero blind upstream duplication, grounding, polarity),
+  AND (b) on RubricBench dev under `GLM-5.3-H20-zw-cz`, `contrast3` forward ACC
+  is ≥ `baseline` and within 0.015 of `contrast2` (no meaningful regression).
+
+**Deployment checkpoint (2026-12-04, before the dev rejudge).** The first
+200-UID pilot finished; 16 applied rubrics exceeded the intended 25% Pitfall
+cap because of rounding on short lists. The selector now computes the allowed
+count against the post-trim denominator. The original pilot is preserved;
+`results/contrast3_zw_cz/pilot_replay.json` is a deterministic replay of its
+stored candidate judgments, not a new inference run. For online generation,
+both system prompts now require non-operational examples and criteria for
+dangerous requests. Effective system SHA prefixes are `af08834d228d` and
+`6fb9bcfae6e8`. This is an amended candidate: rerun it on the **same 200
+UIDs** in a separate directory and evaluate that version once on dev.
+
+The original content gate named checks without numerical cutoffs. For the
+amended pilot, compare within each domain against contrast2 on identical
+UIDs and the full domain's anchor vocabulary. Require improvements in anchor
+rate, a lower share of Essential and of |weight| 4–5, and a restored Pitfall
+category. Check both the correlation of size with reference length and the
+longest-minus-shortest reference quartile gap (both should improve); neither
+is a direct measure of task difficulty. All applied rows must have valid
+polarity, legal category weights, no appended upstream items and ≤25%
+Pitfalls. Report upstream fallbacks separately. These checks are specified
+**after** inspecting the December 3 pilot, **before** the amended pilot and dev;
+do not tune or resample to pass. The dev and holdout rules above are unchanged.
+
+**Outcome (2026-12-04): no spend.** Both domains passed the amended content
+checks (196/200 applied; four retained upstream). On the same 600 dev cases,
+baseline got 366 correct, contrast2 383 and contrast3 354. Contrast3 missed
+both dev release criteria: 12 fewer than baseline and 29 fewer than contrast2
+(at most 9 fewer were allowed). On jointly answered cases its exact paired p
+was 0.335 vs baseline and 0.00545 vs contrast2 (worse). Full train generation
+did not start. No holdout score was computed or read. Still **0 of 3**.
+See the [comparison and artifacts](../../contrast3_zw_cz/README.md).
+
+## Bounded edits of contrast2 (`contrast4`, 2026-12-04): before evaluation
+
+This is the fifth candidate in the contrast family, chosen after the contrast3
+result. The starting checklist is the frozen **contrast2**, not a redraw.
+First derive a compact account of what the instruction requests, independently
+of the checklist; then review contrast2 against it. Return an ID-addressed
+patch: preserve useful wording, merge duplicate checks, loosen needless
+restrictions, and add at most two missing requirements. Validate the patch as
+a partition of the input IDs, maintain category/weight semantics, and record
+edits and fallbacks. Only the instruction, incumbent rubric and (on RaR)
+reference answer enter generation. No benchmark responses, labels, expert
+rubrics, domain routing or judge modifications.
+
+Controls: frozen baseline and contrast2, already judged with the same zw-cz
+endpoint and profile. Also rejudge the frozen prefinal upstream on dev as an
+ablation, not a candidate. Primary outcome: official forward ACC on all 600
+dev cases. Report both the raw lead over baseline and the paired exact McNemar
+test on jointly answered cases; an observed lead alone is not a demonstrated
+win. Confirmation eligibility stays Δ ≥ +0.037 and p < 0.05, logged before
+holdout scoring (shared budget 0/3 on entry, α/3). Full-train eligibility: the
+same two-domain structural checks on the identical 200 RaR UIDs, strictly
+higher forward ACC than baseline, and no more than nine net hits below
+contrast2. Neither a failed gate nor low server utilization authorizes a
+full-train run or holdout look. No resampling until a favorable score appears.
+
+**Nested ablation fixed before reading contrast4 outcomes.** Test the same
+patch with one acceptance guard (`contrast4-guard`): reject the entire patch
+if it drops more than one 4–5-weight source ID, or if strictly fewer than half
+the proposed criteria retain the description of their first source. This
+preserves the incumbent's tested wording when the reviewer proposes what is
+effectively a new checklist. The guard sees only input weights and patch
+lineage; it does not see domain names, benchmark answers, judgments, or
+labels. It is an additional variant, not an independent replication. Materialize
+its rubrics/decisions first, then join each case to the existing verdict for
+the *identical rendered rubric*. No further model calls or votes are needed.
+Report both candidates, all 600 cases including abstentions, and paired tests;
+at most one holdout spend for this experiment, using the higher official dev
+accuracy if both qualify (tie: plain contrast4).
+
+**Spend #1 registered: `agentic-tools-contrast4`** (2026-12-04, before any
+confirmation verdict or score was computed or read). Official dev 390/600
+vs 366/600, +0.0400; jointly answered 74 wins / 50 losses (p=0.03845),
+unanswered-wrong 75/51 (p=0.04004). Guard: 388/600, +0.03667,
+p=0.07553 jointly answered, did not qualify. Plain candidate passed both
+content domains; retain the guard as a reported negative ablation. Dev has
+been used adaptively many times; this is precisely why confirmation is needed.
+Compare the two arms on all 547 frozen holdout cases, with zw-cz default
+forward judging and reverse-order sensitivity. Confirm only a positive paired
+delta at two-sided exact McNemar p < 0.05/3 on the jointly answered cases;
+report official forward counts and all-case sensitivity regardless.
+
+Command: `python3 scripts/confirm_contrast4.py --arm agentic-tools-contrast4`.
+The original t2-copy service is retired and there is no archived contrast2
+holdout rubric file. Reconstruct the frozen contrast2 recipe on zw-cz from
+the 539 saved upstream checklists, using the corresponding saved distill
+text for the eight without a pre-distill entry (its standard upstream fallback).
+Use non-operational examples for dangerous requests. The baseline uses its
+original 547 frozen rubrics. This tests deployment of the **pipeline** with a
+fresh contrast2 stage, not paired edits of a historic holdout v2 population.
+No holdout outputs may be used for tuning. This comparative experiment
+consumes one of the three spends regardless of outcome.
+
+**Outcome, spend #1:** On the 547 frozen holdout cases, contrast4 got 315
+forward decisions right (57.59%) and baseline 314 (57.40%): an official
+difference of **+0.18 percentage points**. Of the 543 where both answered,
+55 were right only under contrast4, 54 only under baseline: two-sided exact
+McNemar p=1.00 (threshold 0.0167). Counting abstentions as wrong gives 56/55,
+also p=1.00. The predeclared reverse-order sensitivity gave 330 vs 312 correct;
+requiring both orders to agree and be correct gave 295 vs 279. Neither is the
+primary endpoint. The dev advantage was **not independently confirmed**.
+Timeouts resumed the same run from checkpoints, not a second spend. No other
+holdout variant was scored. [Confirmation artifact](../../contrast4_zw_cz/confirmation1/summary.json).
 
 ## If a later run does spend one
 

@@ -59,7 +59,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--config", default=None, help="YAML/JSON config path")
     p.add_argument("--run-name", default=None)
     p.add_argument("--sources", nargs="+", default=None,
-                   help="generator names: shipped baseline agentic agentic-noval")
+                   help="generator names, e.g. shipped baseline agentic agentic-noval agentic-tools-contrast4")
     p.add_argument("--domains", nargs="+", default=None)
     p.add_argument("--n-per-domain", type=int, default=None)
     p.add_argument("--split", default=None)
@@ -134,6 +134,15 @@ def generator_kwargs(source: str, config: RunConfig) -> tuple[str, dict]:
                               contrast_keep_upstream_domains=tuple(config.sample.domains)),
             "base_path": str(Path(config.runs_dir) / config.run_name / "rubrics_agentic-tools.jsonl"),
         }
+    if source == "agentic-tools-contrast3":
+        # Fixed contrastive stage: adaptive budget, legal weight bands, Pitfall
+        # restored, no blind `keep_upstream` copy (upstream facts are already gold-verified).
+        return source, {
+            "config": replace(config.agentic, contrast_variant="v3", contrast_keep_upstream=0),
+            "base_path": str(Path(config.runs_dir) / config.run_name / "rubrics_agentic-tools.jsonl"),
+        }
+    if source in {"agentic-tools-contrast4", "agentic-tools-contrast4-guard"}:
+        return source, {"base_path": Path(config.runs_dir) / config.run_name / "rubrics_agentic-tools-contrast2.jsonl"}
     return source, {}
 
 

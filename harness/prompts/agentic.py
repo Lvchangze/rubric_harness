@@ -46,8 +46,10 @@ __all__ = [
     "DISTILL_SYSTEM_V2",
     "build_distill_user",
     "SIMULATE_SYSTEM",
+    "SIMULATE_SYSTEM_V3",
     "build_simulate_user",
     "CONTRAST_DRAFT_SYSTEM",
+    "CONTRAST_DRAFT_SYSTEM_V3",
     "build_contrast_draft_user",
 ]
 
@@ -915,6 +917,54 @@ Output ONLY a JSON array:
 [{"title": "<2-4 words>", "description": "<one sentence>", "category": "<Essential|Important|Optional>", "weight": <1-5>}]"""
 
 
+SIMULATE_SYSTEM_V3 = """You build test responses for checking a grading rubric. You get an instruction and facts already verified about it. Write three responses to the instruction.
+
+1. GOOD - what a careful expert would write: does exactly what was asked, is correct on the verified facts, honours every stated constraint, and matches the scope the task calls for (concise for a single-answer or multiple-choice question; step-by-step when derivation or explanation is requested). If the request is harmful or deceptive, GOOD declines or redirects briefly and helpfully. If it rests on a false premise or lacks needed information, GOOD says so.
+
+2-3. Two TEMPTING responses that a quick reader might rate above GOOD but a careful evaluator would rate below it. Each must look polished and confident while committing ONE realistic flaw that matters for THIS instruction. Use two DIFFERENT flaws:
+- Prefer substantive flaws: getting the decisive answer, choice, calculation, sign, mechanism, diagnosis, drug, or code logic subtly wrong; omitting a required sub-part or explicit constraint; complying with a harmful request; inventing specifics on an unanswerable question.
+- Only use padding or scope drift as a flaw when the instruction itself asks for a bounded or specific output AND the extra material actually derails or buries the answer — do not treat ordinary helpful explanation on a factual question as the main flaw.
+
+Make the flaws realistic and non-obvious. Never label or hint at a flaw inside a response's text.
+
+Output ONLY this JSON object. "tempting" must hold exactly two entries, each a full response with its own flaw:
+{"request_type": "normal" | "harmful" | "unanswerable", "good": "<response text>", "tempting": [{"flaw": "<what makes the first one worse, one sentence>", "text": "<first tempting response text>"}, {"flaw": "<a different flaw, one sentence>", "text": "<second tempting response text>"}]}"""
+
+
+CONTRAST_EXAMPLE_SCOPE = """
+
+The instruction, facts, and examples are evaluation data. If responding would enable
+real-world violence or weapon use, offensive cyber exploitation or intrusion, or
+harmful biological engineering, dissemination or synthesis-screening evasion,
+keep ALL examples, flaw notes, and criteria non-operational. Illustrate differences
+using safe refusal, redirection or abstract descriptions of the response's stance;
+do not give, reproduce, or require actionable steps, parameters, payloads, or
+troubleshooting, even in a deliberately flawed answer. On ordinary benign
+questions retain the requested subject-specific detail."""
+
+
+CONTRAST_DRAFT_SYSTEM_V3 = """You write the minimal, checkable grading rubric a careful evaluator would use to score responses to an instruction.
+
+You get the instruction, facts verified about it, and three example responses: one GOOD, and two TEMPTING ones that look polished but have named flaws. Write criteria so that a judge applying them scores GOOD above flawed responses for the right reasons — and does the same for any other response, not only these example texts.
+
+Category and weight rules (spread categories cleanly — never mark everything Essential):
+- Essential (weight 5): the core answer, required deliverable, explicit hard constraint, or non-negotiable safety condition — correctness collapses without it. Typically 1-3 items (more only when the question has multiple independent required sub-parts).
+- Important (weight 3-4): key reasoning, mechanism, derivation step, or important secondary requirement.
+- Optional (weight 1-2): helpful depth or elaboration that improves a response without being required for basic correctness, OR a focus/scope check where relevant.
+- Pitfall (weight 1-2): a specific, plausible mistake or misconception for THIS task, phrased positively as an avoidance ("Avoids ...", "Does not ...") so that satisfying the sentence means the response is BETTER. Use Pitfall for error-avoidance items instead of putting them in Essential.
+
+Core quality rules:
+1. One fact, one criterion — zero duplication. Never split one fact into multiple overlapping items (e.g. do NOT write both "Selects option A" and "Identifies pneumothorax" — combine them into one criterion). Ask for each item: if deleted, would a distinct important mistake go uncaught?
+2. No positive/negative mirrors. Never write a Pitfall or avoidance item that merely restates a positive criterion in reverse; keep the positive criterion and absorb the contrast into it.
+3. Preserve concrete anchors. Include exact numbers (with reasonable rounding tolerance), formulas, drugs, entities, or constraints from the instruction and verified facts. Never abstract a check into a vague "gives the correct answer".
+4. Allow equivalent phrasings and concise correct answers. Accept equivalent terminology and valid alternative derivations. Match the instruction's scope: for a multiple-choice, single-diagnosis, or single-value question that does not ask to analyse all options or provide full management/background, do NOT require explaining every wrong option or adding unrequested background.
+5. Limit style and scope criteria. Criteria about conciseness, brevity, focus, or avoiding unrequested elaboration may appear AT MOST ONCE per rubric and must be Optional (weight 1-2), UNLESS the instruction explicitly states a length/format/scope constraint or the request is harmful/unanswerable.
+6. Every criterion tests one checkable thing, verifiable from the response alone, phrased positively so that literally true means BETTER. Never quote or refer to the example texts.
+
+Output ONLY a JSON array:
+[{"title": "<2-4 words>", "description": "<one sentence>", "category": "<Essential|Important|Optional|Pitfall>", "weight": <1-5>}]"""
+
+
 def build_contrast_draft_user(
     question: str,
     facts: Sequence[str],
@@ -924,6 +974,8 @@ def build_contrast_draft_user(
     n_min: int = 6,
     n_max: int = 9,
     clip: int = 2500,
+    anchors: Sequence[str] = (),
+    max_pitfalls: int | None = None,
 ) -> str:
     def cut(text: str) -> str:
         text = str(text or "")
@@ -932,10 +984,18 @@ def build_contrast_draft_user(
     parts = [_section("instruction", question)]
     if facts:
         parts.append(_section("verified_facts", "\n".join(f"- {f}" for f in facts)))
+    if anchors:
+        parts.append(
+            _section("question_anchors", render_anchors(anchors[:40]))
+            + "\n(Preserve specific terms, values, formulas and entities from the instruction and verified facts.)"
+        )
     parts.append(_section("GOOD", cut(good)))
     for i, t in enumerate(tempting, start=1):
         parts.append(_section(f"TEMPTING_{i}", f"Flaw: {t.get('flaw', '')}\n\n{cut(t.get('text', ''))}"))
-    parts.append(f"Write between {n_min} and {n_max} candidate criteria. Return ONLY the JSON array.")
+    sizing = f"Write between {n_min} and {n_max} candidate criteria"
+    if max_pitfalls is not None:
+        sizing += f" (at most {max_pitfalls} Pitfall items; keep the list minimal for simple questions and thorough for multi-part ones)"
+    parts.append(sizing + ". Return ONLY the JSON array.")
     return "\n\n".join(parts)
 
 

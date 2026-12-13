@@ -119,7 +119,7 @@ Output ONLY a JSON array:
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--source", required=True, help="none | expert | baseline | agentic | agentic-tools | agentic-distill | agentic-tools-distill | file:<path>")
+    p.add_argument("--source", required=True, help="none | expert | baseline | agentic[-tools] | file:<path> | file-contrast{3,4}:<path>")
     p.add_argument("--limit", type=int, default=0, help="stratified subset size; 0 = all 1147")
     p.add_argument("--domains", nargs="+", default=None)
     p.add_argument("--case-ids", default=None,
@@ -158,6 +158,20 @@ async def build_rubrics(
     if source.startswith("file:"):
         raw = json.loads(Path(source[5:]).read_text(encoding="utf-8"))
         return {str(r["case_id"]): RB.rubric_to_text(r.get("rubric")) for r in raw}
+    if source.startswith("file-contrast3:"):
+        return await _generate_file_contrast(cases, engine, Path(source[len("file-contrast3:"):]), variant="v3")
+    if source.startswith("file-contrast4:"):
+        from harness.generators.contrast4 import parse_bench_checklist, repair_rubric
+        data = json.loads(Path(source.removeprefix("file-contrast4:")).read_text(encoding="utf-8"))
+        base = {r["case_id"]: r["rubric"] for r in data}
+        if len(base) != len(data) or any(c.case_id not in base for c in cases):
+            raise ValueError("duplicate or missing case in supplied contrast2 rubrics")
+
+        async def patch_one(case):
+            result = await repair_rubric(engine, case.instruction, parse_bench_checklist(base[case.case_id]))
+            return case.case_id, RB.rubric_to_text(result)
+
+        return dict(await asyncio.gather(*(patch_one(c) for c in cases)))
     if source in {"baseline", "framed"}:
         return await _generate_baseline(cases, engine, framed=(source == "framed"))
     if source == "baseline-contrast":
@@ -166,7 +180,8 @@ async def build_rubrics(
         return await _generate_framed_web(cases, engine)
     if source in {"agentic", "agentic-tools", "agentic-distill", "agentic-tools-distill",
                   "agentic-distill2", "agentic-tools-distill2", "agentic-contrast", "agentic-tools-contrast",
-                  "agentic-contrast2", "agentic-tools-contrast2"}:
+                  "agentic-contrast2", "agentic-tools-contrast2",
+                  "agentic-contrast3", "agentic-tools-contrast3"}:
         return await _generate_agentic(cases, engine, source, distill_prompt=distill_prompt)
     raise SystemExit(f"unknown --source {source!r}")
 
@@ -241,6 +256,70 @@ async def _generate_baseline_contrast(cases, engine: LLMEngine) -> dict[str, str
                     text = RB.rubric_to_text(rubric)
         except Exception as exc:  # noqa: BLE001 - one bad case must not stop the run
             logger.warning("baseline-contrast failed for %s: %s", case.case_id, str(exc)[:160])
+        async with lock:
+            done += 1
+            if done % 25 == 0:
+                logger.info("generated %d/%d rubrics", done, len(cases))
+        return case.case_id, text
+
+    pairs = await asyncio.gather(*(one(c) for c in cases))
+    return dict(pairs)
+
+
+async def _generate_file_contrast(cases, engine: LLMEngine, path: Path, *, variant: str = "v3") -> dict[str, str]:
+    """Run only the contrastive stage on a saved upstream rubric JSON (e.g. prefinal).
+
+    Isolates the contrastive stage against the exact upstream rubrics saved from
+    an earlier run, avoiding cross-run upstream drift.
+    """
+    import re  # noqa: PLC0415
+
+    from harness.generators import build_generator  # noqa: PLC0415
+    from harness.schema import Criterion  # noqa: PLC0415
+
+    line_re = re.compile(r"^\s*\d+\.\s*(?:\[(?P<title>.*?)\])?\s*(?P<desc>.*?)\s*\(importance (?P<w>\d)/5\)\s*$")
+    raw_by_id = {str(r["case_id"]): str(r.get("rubric") or "")
+                 for r in json.loads(path.read_text(encoding="utf-8"))}
+    config = AgenticConfig(use_gold_signal=False, drop_gold_failures=False, enable_tools=False,
+                           contrast_final=True, contrast_variant=variant, contrast_keep_upstream=0)
+    gen = build_generator("agentic", engine=engine, config=config)
+    done = 0
+    lock = asyncio.Lock()
+
+    def parse_lines(text: str) -> list[Criterion]:
+        items: list[Criterion] = []
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            m = line_re.match(line)
+            if m:
+                items.append(Criterion(title=(m["title"] or "").strip(), description=m["desc"].strip(),
+                                       weight=int(m["w"])))
+            else:
+                items.append(Criterion(title="", description=line.strip(), weight=3))
+        return items
+
+    async def one(case) -> tuple[str, str]:
+        nonlocal done
+        upstream_text = raw_by_id.get(case.case_id, "").strip()
+        text = upstream_text
+        if upstream_text:
+            items = parse_lines(upstream_text)
+            if items:
+                example = Example(
+                    uid=case.case_id, domain=case.domain, split="bench", row_index=0,
+                    question=case.instruction, reference_answer="",
+                    question_source=case.source, shipped_rubric=Rubric(),
+                )
+                rubric, run = await gen._contrast_run(example, Rubric(items=items))
+                if rubric.meta.get("pre_final"):
+                    text = RB.rubric_to_text(rubric)
+                else:
+                    for rec in run.stages:
+                        reason = str(rec.get("error") or "")
+                        if reason.startswith("RuntimeError: LLM call failed") and not reason.endswith(": None"):
+                            raise RuntimeError(f"transport failure generating {case.case_id}: {reason}")
+                    logger.info("file-contrast(%s) retained upstream on %s", variant, case.case_id)
         async with lock:
             done += 1
             if done % 25 == 0:
@@ -382,8 +461,8 @@ async def _generate_agentic(cases, engine: LLMEngine, source: str, *,
     # `-distill` / `-distill2` add one call after the lint and change nothing
     # upstream, so every earlier stage replays from the cache of the plain run.
     variant = "v2" if source.endswith("-distill2") else "v1"
-    contrast = source.endswith(("-contrast", "-contrast2"))
-    base = (source.removesuffix("-contrast2").removesuffix("-contrast")
+    contrast = source.endswith(("-contrast", "-contrast2", "-contrast3"))
+    base = (source.removesuffix("-contrast3").removesuffix("-contrast2").removesuffix("-contrast")
             .removesuffix("-distill2").removesuffix("-distill"))
     config = AgenticConfig(
         use_gold_signal=False,
@@ -395,6 +474,7 @@ async def _generate_agentic(cases, engine: LLMEngine, source: str, *,
         distill_variant=variant,
         distill_system_path=distill_prompt or "",
         contrast_final=contrast,
+        contrast_variant="v3" if source.endswith("-contrast3") else "v1",
         contrast_keep_upstream=2 if source.endswith("-contrast2") else 0,
         contrast_keep_upstream_domains=tuple(RB.DOMAIN_GROUPS["stem"] | RB.DOMAIN_GROUPS["code"]),
     )

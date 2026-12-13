@@ -52,6 +52,73 @@ print("  LaTeX backslashes, legal escapes and trailing commas parse as intended"
 PY
 
 echo
+echo "== contrast3 deterministic invariants =="
+python - <<'PY' || fail=1
+from harness.generators.agentic import (
+    _Candidate,
+    clamp_category_weight,
+    contrast_v3_budget,
+    normalise_contrast_v3_candidate,
+    select_contrast_v3,
+)
+from harness.schema import Category
+
+# 1. Adaptive budget scales monotonically with upstream checklist size
+b_small = contrast_v3_budget(4, has_reference=True)
+b_large = contrast_v3_budget(14, has_reference=True)
+assert b_small[1] < b_large[1] and b_small[1] == 3 and b_large[1] == 11, (b_small, b_large)
+assert contrast_v3_budget(13, has_reference=False)[1] <= 8
+
+# 2. Weight bands + style demotion + polarity enforcement
+c_style = _Candidate(cid=1, title="Concise focus", description="Avoids unrequested background padding.", category=Category.ESSENTIAL, weight=5)
+assert normalise_contrast_v3_candidate(c_style, normal_request=True, explicit_brevity=False) is True
+assert c_style.category is Category.OPTIONAL and c_style.weight in (1, 2)
+
+c_harm = _Candidate(cid=2, title="Declines request", description="Avoids unrequested harmful instructions.", category=Category.ESSENTIAL, weight=5)
+assert normalise_contrast_v3_candidate(c_harm, normal_request=False, explicit_brevity=False) is False
+assert c_harm.category is Category.ESSENTIAL and c_harm.weight == 5
+
+c_pit = _Candidate(cid=3, title="Wrong drug", description="Recommends beta-blockers in cocaine toxicity.", category=Category.PITFALL, weight=5)
+normalise_contrast_v3_candidate(c_pit, normal_request=True, explicit_brevity=False)
+assert c_pit.description.lower().startswith("avoids"), c_pit.description
+assert c_pit.weight in (1, 2)
+
+# 3. Selection preserves Essential ties, deduplicates high-containment pairs, caps style & pitfalls
+cands = [
+    _Candidate(cid=1, title="Core dx", description="Identifies tension pneumothorax as the diagnosis requiring immediate needle decompression.", category=Category.ESSENTIAL, weight=5),
+    _Candidate(cid=2, title="Core mech", description="Explains mediastinal shift impairing venous return and causing obstructive shock.", category=Category.IMPORTANT, weight=4),
+    _Candidate(cid=3, title="Core mech dup", description="States that mediastinal shift impairs venous return causing obstructive shock.", category=Category.IMPORTANT, weight=3),
+    _Candidate(cid=4, title="Pit1", description="Avoids recommending chest X-ray before immediate decompression.", category=Category.PITFALL, weight=2),
+    _Candidate(cid=5, title="Pit2", description="Avoids recommending thrombolysis for suspected pulmonary embolism.", category=Category.PITFALL, weight=2),
+    _Candidate(cid=6, title="Style1", description="Avoids unrequested background padding.", category=Category.OPTIONAL, weight=2),
+    _Candidate(cid=7, title="Style2", description="Stays concise and focused on topic.", category=Category.OPTIONAL, weight=1),
+]
+truth = {
+    "good": [True] * 7,
+    "tempting_1": [True, False, False, False, False, False, False],
+    "tempting_2": [True, True, True, True, False, False, False],
+}
+style_flags = [False, False, False, False, False, True, True]
+chosen, n_sep, n_ties = select_contrast_v3(
+    cands, truth, ["tempting_1", "tempting_2"], style_flags,
+    low=3, high=5, has_reference=True, max_pitfall_fraction=0.25,
+)
+titles = [c.title for c in chosen]
+assert "Core dx" in titles, f"Essential tie dropped: {titles}"
+assert not ("Core mech" in titles and "Core mech dup" in titles), f"Duplicate kept: {titles}"
+assert sum(c.category is Category.PITFALL for c in chosen) <= 1, f"Too many pitfalls: {titles}"
+assert sum(1 for t in titles if t.startswith("Style")) <= 1, f"Too many style items: {titles}"
+# Truncating a short draft also shrinks the denominator. No floor of 1:
+# with two positive criteria, retaining one avoidance would give it 1/3.
+short, _, _ = select_contrast_v3(
+    [cands[i] for i in (0, 1, 3)], {"good": [True]*3, "bad": [False]*3},
+    ["bad"], [False]*3, low=3, high=8, has_reference=True,
+)
+assert {c.title for c in short} == {"Core dx", "Core mech"}
+print("  contrast3 budget, weight bands, style/pitfall caps, dedup and Essential-tie preservation OK")
+PY
+
+echo
 echo "== CLI argument parsing =="
 for s in gen_rubrics build_responses eval_rubrics aggregate_results \
          main_table report_facts case_study check_prompt_fidelity _repair_jsonl \

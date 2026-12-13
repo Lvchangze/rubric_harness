@@ -54,13 +54,14 @@ def jaccard(a: set[str], b: set[str]) -> float:
 
 
 def audit(rows: list[dict], label: str, only: str | None = None,
-          inherited: dict[str, set[str]] | None = None) -> dict:
+          inherited: dict[str, set[str]] | None = None, *, rare: set[str] | None = None) -> dict:
     """``only`` keeps 'new' or 'inherited' criteria; ``inherited`` maps uid -> descriptions."""
-    doc_freq: collections.Counter = collections.Counter()
-    for r in rows:
-        doc_freq.update(set(content_tokens(f"{r['question']} {r['reference_answer']}")))
-    rare_cut = max(2, int(0.01 * len(rows)))
-    rare = {t for t, c in doc_freq.items() if c <= rare_cut}
+    if rare is None:
+        doc_freq: collections.Counter = collections.Counter()
+        for r in rows:
+            doc_freq.update(set(content_tokens(f"{r['question']} {r['reference_answer']}")))
+        rare_cut = max(2, int(0.01 * len(rows)))
+        rare = {t for t, c in doc_freq.items() if c <= rare_cut}
 
     n_crit = n_style = n_subj = n_neg = n_vacuous = n_grounded = 0
     cats: collections.Counter = collections.Counter()
