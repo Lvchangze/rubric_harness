@@ -406,6 +406,16 @@ rejected for too many Essential items. Making decisive points Essential
 lowered accuracy instead of raising it. The speculative contrast5 generation
 was resumed afterwards, still unexported.
 
+**User decision (2026-12-14): deliver contrast5 as the fifth train arm
+anyway.** This overrides contrast5's registered content gate; it is not a
+pass. The grounds are the reading above and the refined measures, which were
+written after contrast5's pilot and so cannot count as a registered test.
+`results/contrast5_zw_cz/summary.json` keeps the registered decision
+(`release: false`). The export runs through `scripts/release_contrast5.py
+--override-gate`, which writes the reason into the release receipt beside
+`registered_gate_passed: false`. Nothing about RubricBench changes: dev
+371/600 is not a demonstrated win over baseline, and no holdout was read.
+
 ## If a later run does spend one
 
 Record, before reading the result: which of the three this is, the exact

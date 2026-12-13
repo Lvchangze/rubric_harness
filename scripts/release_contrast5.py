@@ -3,6 +3,10 @@
 
     python scripts/release_contrast5.py [--arm ARM] --generate-only   # resumable; no gate, nothing exported
     python scripts/release_contrast5.py [--arm ARM]                   # needs the preregistered gate, then exports
+    python scripts/release_contrast5.py [--arm ARM] --override-gate REASON
+
+An override exports an arm whose registered gate failed. summary.json keeps the registered
+decision; the reason is written into the release receipt next to it.
 """
 import argparse
 from collections import Counter
@@ -75,9 +79,10 @@ def generate(concurrency):
             subprocess.run(["bash", "scripts/supervise_train_full.sh"], check=True, env=env)
 
 
-def release(concurrency):
+def release(concurrency, override=""):
     gate = R4.read(GATE / "summary.json")
-    if not gate or not gate.get("decision", {}).get("release"):
+    passed = bool(gate and gate.get("decision", {}).get("release"))
+    if not passed and not override.strip():
         raise ValueError(f"{ARM} did not pass both preregistered checks; nothing exported")
     ids, counts, reasons = generate(concurrency)
     bases = first_bases(ids)
@@ -108,7 +113,8 @@ def release(concurrency):
         path.replace(export / path.name)
     R4.save(export / f"{ARM}_zw_cz_retained.json", reasons)
     R4.save(GATE / f"{ARM}_release.json", {"questions": len(ids), "counts": dict(counts),
-            "files": [str(export / p.name) for p in files], "model": R4.MODEL})
+            "files": [str(export / p.name) for p in files], "model": R4.MODEL,
+            "registered_gate_passed": passed, "gate_override": override.strip() or None})
     print(f"verified {len(ids)} UIDs: {dict(counts)}", flush=True)
 
 
@@ -116,6 +122,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--arm", choices=sorted(R5.VARIANTS), default=ARM)
     cli.add_argument("--generate-only", action="store_true")
+    cli.add_argument("--override-gate", default="", metavar="REASON")
     cli.add_argument("--concurrency", type=int, default=128, choices=range(1, 129), metavar="1..128")
     a = cli.parse_args()
     ARM, GATE = a.arm, R4.ROOT / R5.VARIANTS[a.arm][1]
@@ -125,4 +132,4 @@ if __name__ == "__main__":
         _, c, _ = generate(a.concurrency)
         print(f"generation complete: {dict(c)}; not exported", flush=True)
     else:
-        release(a.concurrency)
+        release(a.concurrency, a.override_gate)

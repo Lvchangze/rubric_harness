@@ -2,7 +2,12 @@
 
 ## 结论（2026-12-13）
 
-**dev 准则通过，内容门槛未通过，不发布，不动用 holdout。**
+**dev 准则通过，内容门槛未通过，按事先规则不发布，不动用 holdout。**
+
+**2026-12-14 起按用户决定作为第五组训练集交付**：这是对登记门槛的覆盖，不是通过。
+`summary.json` 保留原判定，导出由 `scripts/release_contrast5.py --override-gate` 完成，
+发布回执中记录覆盖理由和 `registered_gate_passed: false`。全量生成进行中，导出完成后在
+此补充各域文件与修订统计。
 
 contrast2 的问题是条目偏少（复杂题覆盖不足）、几乎没有 Pitfall、同一事实重复计分。
 contrast5 改以 `agentic-tools` 为基底做 ID 级修订，条数、Pitfall 层和条数随难度变化
@@ -73,5 +78,5 @@ p=0.35），未过 dev 准则。内容检查改用事先写定的改进指标：
 实现：`harness/generators/contrast5.py`；运行与报告：`scripts/run_contrast5.py`、
 `scripts/report_contrast5.py`。逐题结果、试跑 rubric 和判定在共享存储
 （`summary.json`、`dev/`、`baseline_rejudge/`、`runs/contrast5_audit200/`），不进 git。
-为保持端点利用率，contrast5 的全量生成在投机运行（`runs/train_contrast5_zw_cz/`），
-未导出；只有在明确决定采用 contrast5 后才会经 `scripts/release_contrast5.py` 核验并导出。
+全量生成在 `runs/train_contrast5_zw_cz/`；完成后由同一进程逐行与前四组核对 UID、题面、
+参考答案和领域，并核对保留原样的行与 agentic-tools 完全一致，再导出到 `exports/train/`。
