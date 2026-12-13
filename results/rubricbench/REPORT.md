@@ -32,6 +32,12 @@
 > 配对 p=0.03845）。使用第一次预登记的 holdout 额度后，547 题上是 315 对 314
 > （+0.18 个百分点，配对 p=1.00）。**dev 的领先没有在独立样本上得到确认。**
 
+> **2026-12-13：[contrast5 / contrast6](../contrast5_zw_cz/README.md)。** 改为在
+> `agentic-tools` 上修订，不再基于 contrast2，并用代码守住条数、Pitfall 层和去重。
+> contrast5 答对 371/600（baseline 366，同轮重判 368，p=0.70），比基底多 15 题，比
+> contrast2/contrast4 少 12/19 题；两项内容检查未过，不发布。contrast6 把决定性要点
+> 设为 Essential，dev 降到 360/600，不发布。两版都未达到动用 holdout 的条件（1/3 已用）。
+
 **产物与复现**
 
 | 文件 | 内容 |

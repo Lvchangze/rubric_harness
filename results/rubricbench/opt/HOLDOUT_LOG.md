@@ -308,6 +308,104 @@ primary endpoint. The dev advantage was **not independently confirmed**.
 Timeouts resumed the same run from checkpoints, not a second spend. No other
 holdout variant was scored. [Confirmation artifact](../../contrast4_zw_cz/confirmation1/summary.json).
 
+## Revision of agentic-tools (`contrast5`, 2026-12-13): before evaluation
+
+The starting checklist is the frozen **agentic-tools** rubric, not contrast2. The
+user asked for this, because contrast2 has too few criteria, almost no Pitfall
+layer and duplicated checks (`RUBRIC_CONTENT_FEEDBACK`, and
+`results/train_rubric_content_audit.json`). The instruction-only task notes
+are contrast4's, sent as identical requests and so served from its cache. One
+ID-addressed revision follows: group duplicates, set importance (Essential 5
+for the requested answer, deliverable or binding constraint; Important 3-4;
+Optional 1-2; Pitfall 1-2 as an avoidance), rewrite unrequested demands as
+conditional Optional checks, drop unsupported answer keys, add at most three
+items. Deterministic floors, with n base items, p base Pitfalls and m final
+items: m ≥ max(min(n, 3), ⌈0.75n⌉); Pitfalls ≥ max(⌈p/2⌉, 1 if n ≥ 4) and
+≤ 40% of m; 1 ≤ Essential ≤ max(2, ⌈0.4m⌉); weights are clamped into the
+category band. One retry carries the validator's reason; otherwise
+agentic-tools is kept unchanged. Output is ordered by category. Only the
+instruction, the base rubric and, on RaR, the reference enter generation.
+
+Dev controls (600, zw-cz default judge, both orders): stored baseline 366,
+agentic-tools upstream 356, contrast2 383, contrast4 390. The endpoint was
+redeployed, so the frozen baseline rubrics are also re-judged in the same
+session.
+
+Rules, fixed before running:
+- Dev criterion: official forward correct strictly above both the stored
+  baseline (366) and the same-session baseline rejudge.
+- Content gate on the identical 200 RaR UIDs, per domain, against agentic-tools
+  on the same UIDs: (1) mean criteria ≥ 0.85× base; (2) r(count, reference
+  length) ≥ base − 0.15 and longest-minus-shortest reference quartile gap
+  ≥ 0.5× base; (3) Pitfall ≥ 15% of criteria and the share of questions with a
+  Pitfall ≥ base; (4) questions with a lexical near-duplicate pair
+  (Jaccard ≥ .5) ≤ 0.5× base; (5) Essential ≤ min(35%, base + 5 pp);
+  (6) invalid-patch fallback ≤ 10%; (7) anchoring ≥ base − 3 pp and style
+  ≤ base + 1 pp; and no hard-invariant violation.
+- A full-train export needs both. The shared endpoint is reclaimed when it
+  idles, so full-train *generation* may run speculatively while dev is judged;
+  nothing is exported or delivered unless both gates pass.
+- Holdout rule unchanged (Δ ≥ +0.037 over baseline and p < 0.05, now against
+  both baselines; tested at α/3). 1 of 3 spent.
+
+**Outcome (2026-12-13): no release, no spend.** Dev 371/600 against 366
+stored and 368 re-judged in the same session (judge drift: net +2 on the
+control, p=0.90), so the dev criterion passed; +15 over agentic-tools, −12
+vs contrast2, −19 vs contrast4 (p=0.047). All gaps to baseline are far from
+significant, so the holdout rule was not met. Content: (1)-(3), (5), (6) and
+the invariants passed in both domains (7.73/8.59 criteria per question, a
+Pitfall in every question), but (4) and (7) failed in both. Reading the
+flagged rows: most lexical pairs are parallel sub-results (ΔG vs ΔH, N₂ vs
+O₂ bond orders, two complexes' isomer counts) and most style hits are
+clinical or physical senses of "presentation", "structure", "flow". That
+explains the failure; it does not reverse it. The decision stands. A
+speculative full-train generation was started and is not exported.
+
+## Decisive points made Essential (`contrast6`, 2026-12-13): before evaluation
+
+Chosen after reading contrast5's dev losses: judges counted satisfied items
+on long checklists, a decisive error (invented facts presented as real) sat
+in a low-weight Pitfall, and "If the response ..." rewrites did not stop
+rewarding length because the judge marks absent content as unmet. Same base,
+task notes, patch format, floors and retry as contrast5. Only the revision
+prompt changes: decisive points (requested answer or deliverable, binding
+format/length/audience/scope, not presenting invented facts as real, the
+polished-but-wrong failure from the notes) must be Essential items phrased
+as what the response does; length-rewarding unrequested items are dropped
+or kept as Optional 1, never rewritten as conditionals; an explanation item
+that only restates the answer is grouped with it.
+
+Rules, fixed before running:
+- Dev criterion: forward correct strictly above the stored baseline (366)
+  and the contrast5-session rejudge (368). No new control: that session
+  showed no drift.
+- Content gate: contrast5's seven checks, except that (4) and (7) use
+  refined measures defined now. (4′) A near-duplicate pair (content-token
+  Jaccard ≥ .5) does not count when each item carries an identifier the other
+  lacks: a number, a token containing a digit (O2, C2O4), a part label such
+  as "(a)", or a rare token from the question or reference. Gate: questions
+  with such a pair ≤ 0.5× agentic-tools. (7′) Style counts criteria that ask
+  for concision, length, organisation, formatting, headings or bullets,
+  readability, staying on topic or scope discipline (word-boundary phrase
+  list in `scripts/report_contrast5.py`), not substrings such as "presentation"
+  or "flow". Gate: ≤ agentic-tools + 1 pp, plus anchoring ≥ base − 3 pp.
+  Both original measures are reported alongside. On the contrast5 pilot the
+  refined measures give, base → contrast5, 3.0% → 1.0% (medicine) and
+  8.0% → 3.0% (science) duplicates and no rise in style; they were written
+  after seeing that pilot, so they are not used for contrast5's decision.
+- If contrast6 passes both, it replaces contrast5 as the full-train
+  candidate. The speculative contrast5 generation is paused while contrast6
+  runs on the whole endpoint.
+- Holdout rule unchanged. 1 of 3 spent.
+
+**Outcome (2026-12-13): no release, no spend.** Dev 360/600: below both
+baselines (62/68 and 56/63 on jointly answered cases) and 11 below contrast5
+(41/51, p=0.35), so the dev criterion failed. Medicine passed every content
+check; science failed (6) with 15% invalid-patch fallbacks, mostly patches
+rejected for too many Essential items. Making decisive points Essential
+lowered accuracy instead of raising it. The speculative contrast5 generation
+was resumed afterwards, still unexported.
+
 ## If a later run does spend one
 
 Record, before reading the result: which of the three this is, the exact
