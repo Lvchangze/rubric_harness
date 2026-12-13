@@ -498,19 +498,28 @@ AUC 只看排序，best-of-n 受并列和触顶影响，两者背离通常意味
 
 ### 6.0 训练用的 rubric 在哪（**先读这节，它决定你能不能直接开跑**）
 
-**直接用这六个文件**（每行自带题面和参考答案，拿来即用）：
+**直接用这八个文件**（每行自带题面和参考答案，拿来即用）：
 
 ```
 exports/train/rar_medicine_baseline_glm53.jsonl                  16,028 行   对照组：论文式单次合成
 exports/train/rar_medicine_agentic-tools_glm53.jsonl             16,028 行   实验组一：本 harness
 exports/train/rar_medicine_agentic-tools-contrast2_glm53.jsonl   16,028 行   实验组二：实验组一 + 对比阶段
+exports/train/rar_medicine_agentic-tools-contrast4_zw_cz.jsonl   16,028 行   实验组三：在实验组二上做定向修订
 exports/train/rar_science_baseline_glm53.jsonl                   12,692 行
 exports/train/rar_science_agentic-tools_glm53.jsonl              12,692 行
 exports/train/rar_science_agentic-tools-contrast2_glm53.jsonl    12,692 行
+exports/train/rar_science_agentic-tools-contrast4_zw_cz.jsonl    12,692 行
 ```
 
-三组按 `uid` 一一对应，共 28,720 题，配对题的题面和参考答案逐字一致（2026-10-04 逐题核对过）。
-前两组 2026-09-30 生成，第三组 2026-10-04 生成。
+四组按 `uid` 一一对应，每组 28,720 题，配对题的题面和参考答案逐字一致。
+前两组 2026-09-30 生成，第三组 2026-10-04 生成。第四组 2026-12-05 与前三组逐行复核并单独导出，未覆盖旧文件。
+
+**第四组 `agentic-tools-contrast4`** 用 `GLM-5.3-H20-zw-cz` 审核并修订第三组。
+19,296 题接受修订（67.2%），12 题审核后无需改，9,412 题补丁无效、保留原 rubric；
+保留的 9,424 个 UID 和原因见 `exports/train/agentic-tools-contrast4_zw_cz_retained.json`。
+这组的 `generator_model` 标记的是本次审核部署，不表示回退的旧条目是在该端点重新生成的。
+RubricBench dev 比 baseline 高 4.00 个百分点，但独立 holdout 仅多答对 1/547 题（p=1.00）。
+这是 RL 实验组，不是已经证明优于 baseline 的 reward。见[本轮确认与交付记录](results/contrast4_zw_cz/README.md)。
 
 **第三组 `agentic-tools-contrast2`** 是在同一题实验组一的 rubric 上补跑对比阶段（§5c），不重跑前段，
 所以它和实验组一只差最后这一步：让模型写一个好回答和两个乍看更好、实际更差的回答，
