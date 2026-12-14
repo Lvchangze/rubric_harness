@@ -4,10 +4,38 @@
 
 **dev 准则通过，内容门槛未通过，按事先规则不发布，不动用 holdout。**
 
-**2026-12-14 起按用户决定作为第五组训练集交付**：这是对登记门槛的覆盖，不是通过。
+**2026-12-14 按用户决定作为第五组训练集交付**：这是对登记门槛的覆盖，不是通过。
 `summary.json` 保留原判定，导出由 `scripts/release_contrast5.py --override-gate` 完成，
-发布回执中记录覆盖理由和 `registered_gate_passed: false`。全量生成进行中，导出完成后在
-此补充各域文件与修订统计。
+[发布回执](agentic-tools-contrast5_release.json)中记录覆盖理由和 `registered_gate_passed: false`。
+
+## RL 第五组已交付（2026-12-14）
+
+- 医学 `exports/train/rar_medicine_agentic-tools-contrast5_zw_cz.jsonl`：16,028 题。
+- 科学 `exports/train/rar_science_agentic-tools-contrast5_zw_cz.jsonl`：12,692 题。
+- 保留原 rubric 的 UID 和原因：`exports/train/agentic-tools-contrast5_zw_cz_retained.json`。数据在共享存储，不进 git。
+
+共 28,720 个唯一 UID，全部非空。27,401 题（95.4%）接受修订；176 题审核后无需改；1,143 题
+修订无效，保留 `agentic-tools`，原因依次是补丁两次都因 Pitfall 超过 40% 被拒（499 题）、
+Essential 超出上限（206 题）、补丁格式错误（159 题）、条数低于下限（149 题）、沿用的任务
+说明不完整（126 题）、Pitfall 少于下限（4 题）。导出前已逐行与前四组核对 UID、题面、参考答案、领域，并核对保留名单中
+每题的 `rubric_list` 与 `agentic-tools` 完全一致，五组保持配对。
+
+全量 28,720 题上的结构（与其他组同题同算法；"真重复"即带不同标识符的平行条目不计入的近似重复）：
+
+| | 每题条数 | 长短四分位条数差 | Essential | Pitfall | 有 Pitfall 的题 | 真重复的题 | 通用风格条目 |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| 医学 agentic-tools | 8.62 | 3.07 | 23.2% | 23.2% | 95.3% | 5.9% | 0.0% |
+| 医学 contrast2 | 7.67 | 0.32 | 52.0% | 0.1% | 0.5% | 5.0% | 3.9% |
+| 医学 contrast4 | 6.01 | 0.87 | 42.2% | 5.6% | 32.1% | 2.0% | 3.6% |
+| 医学 **contrast5** | 7.71 | 2.91 | 18.4% | 26.4% | 99.9% | 2.3% | 0.0% |
+| 科学 agentic-tools | 8.79 | 2.69 | 29.2% | 21.3% | 88.3% | 9.7% | 0.0% |
+| 科学 contrast2 | 6.93 | 0.17 | 64.7% | 0.5% | 1.6% | 3.4% | 2.4% |
+| 科学 contrast4 | 6.20 | 0.05 | 57.7% | 4.2% | 23.6% | 1.7% | 2.2% |
+| 科学 **contrast5** | 8.82 | 1.97 | 27.4% | 21.8% | 99.6% | 3.4% | 0.1% |
+
+医学的平均条数与 contrast2 相当，但条数仍随题目长度变化（contrast2 的长短四分位差只有
+0.32），复杂题没有被压缩；科学保持在 agentic-tools 的水平。锚定率 96.6%/87.9%，与
+agentic-tools（96.8%/88.7%）持平。
 
 contrast2 的问题是条目偏少（复杂题覆盖不足）、几乎没有 Pitfall、同一事实重复计分。
 contrast5 改以 `agentic-tools` 为基底做 ID 级修订，条数、Pitfall 层和条数随难度变化
@@ -78,5 +106,4 @@ p=0.35），未过 dev 准则。内容检查改用事先写定的改进指标：
 实现：`harness/generators/contrast5.py`；运行与报告：`scripts/run_contrast5.py`、
 `scripts/report_contrast5.py`。逐题结果、试跑 rubric 和判定在共享存储
 （`summary.json`、`dev/`、`baseline_rejudge/`、`runs/contrast5_audit200/`），不进 git。
-全量生成在 `runs/train_contrast5_zw_cz/`；完成后由同一进程逐行与前四组核对 UID、题面、
-参考答案和领域，并核对保留原样的行与 agentic-tools 完全一致，再导出到 `exports/train/`。
+全量生成的原始产物在 `runs/train_contrast5_zw_cz/`，重新导出用 `scripts/release_contrast5.py`。

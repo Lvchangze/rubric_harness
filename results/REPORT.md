@@ -38,7 +38,8 @@
 > 导出在 `exports/train/`。2026-10-04 又加了第三组 `agentic-tools-contrast2`
 > （`agentic-tools` 加对比阶段，见 [`rubricbench/REPORT.md`](rubricbench/REPORT.md) §12.5–§13），
 > 同样 28,720 题、按 `uid` 对应。2026-12-05 又交付了同题第四组
-> [`agentic-tools-contrast4`](contrast4_zw_cz/README.md)。这一条是交付状态，**不改变上文任何质量结论**：
+> [`agentic-tools-contrast4`](contrast4_zw_cz/README.md)，2026-12-14 交付第五组
+> [`agentic-tools-contrast5`](contrast5_zw_cz/README.md)（直接在 `agentic-tools` 上修订）。这一条是交付状态，**不改变上文任何质量结论**：
 > 那些数字仍是 2026-08-28 的 `pilot_v2` / `rollout_v2`，生成器当时是 GLM-5.2。
 > 训练集用的是 GLM-5.3（`-t1` / `-t2` / `-t2-copy`，同权重）。
 
@@ -1177,19 +1178,21 @@ choice (A)/(C)/(D)"，逐字重复，只换字母。前 4 条正向条目里有"
 
 ## 8. 给后续同学的建议
 
-### 8.0 训练用的 rubric（2026-09-30 起交付，第四组 2026-12-05）
+### 8.0 训练用的 rubric（2026-09-30 起交付，第五组 2026-12-14）
 
-直接用这八个文件。每行自带题面和参考答案，四组按 `uid` 配对，配对题的题面和参考答案逐字一致：
+直接用这十个文件。每行自带题面和参考答案，五组按 `uid` 配对，配对题的题面和参考答案逐字一致：
 
 ```
 exports/train/rar_medicine_baseline_glm53.jsonl                  16,028
 exports/train/rar_medicine_agentic-tools_glm53.jsonl             16,028
 exports/train/rar_medicine_agentic-tools-contrast2_glm53.jsonl   16,028
 exports/train/rar_medicine_agentic-tools-contrast4_zw_cz.jsonl   16,028
+exports/train/rar_medicine_agentic-tools-contrast5_zw_cz.jsonl   16,028
 exports/train/rar_science_baseline_glm53.jsonl                   12,692
 exports/train/rar_science_agentic-tools_glm53.jsonl              12,692
 exports/train/rar_science_agentic-tools-contrast2_glm53.jsonl    12,692
 exports/train/rar_science_agentic-tools-contrast4_zw_cz.jsonl    12,692
+exports/train/rar_science_agentic-tools-contrast5_zw_cz.jsonl    12,692
 ```
 
 每组 28,720 题。第三组是在 `agentic-tools` 的 rubric 上补跑对比阶段得到的，只差最后这一步；
@@ -1199,6 +1202,11 @@ exports/train/rar_science_agentic-tools-contrast4_zw_cz.jsonl    12,692
 第四组用 `GLM-5.3-H20-zw-cz` 修订第三组，接受修订 19,296 题，另有 9,424 题保留第三组条目。
 留出集 forward 315/547 vs baseline 314/547（p=1.00），未独立确认优势。
 见[确认及交付详情](contrast4_zw_cz/README.md)。
+
+第五组用 `GLM-5.3-H20-zw-cz` 直接修订 `agentic-tools`（不经过 contrast2），接受修订 27,401 题，
+另有 1,319 题保留 `agentic-tools` 条目。条数随难度变化和 Pitfall 层都保住了，dev 371/600 对
+baseline 366（p=0.70），未动用留出集；事先登记的两项内容检查未过，按用户决定覆盖门槛交付。
+见[决策与数据](contrast5_zw_cz/README.md)。
 
 **覆盖范围小于原始 train。** 生成前按题面去重，并丢掉题面短于 80 字符、参考答案短于 40 字符的行：
 

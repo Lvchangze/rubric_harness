@@ -498,21 +498,36 @@ AUC 只看排序，best-of-n 受并列和触顶影响，两者背离通常意味
 
 ### 6.0 训练用的 rubric 在哪（**先读这节，它决定你能不能直接开跑**）
 
-**直接用这八个文件**（每行自带题面和参考答案，拿来即用）：
+**直接用这十个文件**（每行自带题面和参考答案，拿来即用）：
 
 ```
 exports/train/rar_medicine_baseline_glm53.jsonl                  16,028 行   对照组：论文式单次合成
 exports/train/rar_medicine_agentic-tools_glm53.jsonl             16,028 行   实验组一：本 harness
 exports/train/rar_medicine_agentic-tools-contrast2_glm53.jsonl   16,028 行   实验组二：实验组一 + 对比阶段
 exports/train/rar_medicine_agentic-tools-contrast4_zw_cz.jsonl   16,028 行   实验组三：在实验组二上做定向修订
+exports/train/rar_medicine_agentic-tools-contrast5_zw_cz.jsonl   16,028 行   实验组四：直接在实验组一上做定向修订
 exports/train/rar_science_baseline_glm53.jsonl                   12,692 行
 exports/train/rar_science_agentic-tools_glm53.jsonl              12,692 行
 exports/train/rar_science_agentic-tools-contrast2_glm53.jsonl    12,692 行
 exports/train/rar_science_agentic-tools-contrast4_zw_cz.jsonl    12,692 行
+exports/train/rar_science_agentic-tools-contrast5_zw_cz.jsonl    12,692 行
 ```
 
-四组按 `uid` 一一对应，每组 28,720 题，配对题的题面和参考答案逐字一致。
-前两组 2026-09-30 生成，第三组 2026-10-04 生成。第四组 2026-12-05 与前三组逐行复核并单独导出，未覆盖旧文件。
+五组按 `uid` 一一对应，每组 28,720 题，配对题的题面和参考答案逐字一致。
+前两组 2026-09-30 生成，第三组 2026-10-04 生成。第四组 2026-12-05、第五组 2026-12-14
+分别与之前各组逐行复核并单独导出，未覆盖旧文件。
+
+**第五组 `agentic-tools-contrast5`** 用 `GLM-5.3-H20-zw-cz` 直接修订实验组一，不经过 contrast2：
+合并重复、按重要性重设类别和权重、删去或改写未被要求的条目，并由代码守住条数、Pitfall 层
+和 Essential 上限。27,401 题接受修订（95.4%），176 题审核后无需改，1,143 题修订无效
+（补丁两次不合格，或沿用的任务说明不完整）、保留实验组一的 rubric；保留的 1,319 个 UID 和原因见 `exports/train/agentic-tools-contrast5_zw_cz_retained.json`。
+相对 contrast2，它保住了条数随难度的变化和 Pitfall 层：医学/科学每题 7.71/8.82 条，
+Pitfall 占 26.4%/21.8%、几乎每题都有（contrast2 为 0.1%/0.5%），Essential 18.4%/27.4%
+（contrast2 为 52.0%/64.7%），真重复的题从实验组一的 5.9%/9.7% 降到 2.3%/3.4%。
+RubricBench dev 371/600，baseline 366（同轮重判 368），差距不显著，低于 contrast2/contrast4；
+未动用 holdout。事先登记的内容检查有两项未过，这一组是按用户决定覆盖门槛后交付的，
+发布回执记有理由和 `registered_gate_passed: false`。这是 RL 实验组，不是已经证明优于 baseline 的 reward。
+见[决策与数据](results/contrast5_zw_cz/README.md)。
 
 **第四组 `agentic-tools-contrast4`** 用 `GLM-5.3-H20-zw-cz` 审核并修订第三组。
 19,296 题接受修订（67.2%），12 题审核后无需改，9,412 题补丁无效、保留原 rubric；
