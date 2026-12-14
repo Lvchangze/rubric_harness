@@ -143,7 +143,7 @@ def generator_kwargs(source: str, config: RunConfig) -> tuple[str, dict]:
         }
     if source in {"agentic-tools-contrast4", "agentic-tools-contrast4-guard"}:
         return source, {"base_path": Path(config.runs_dir) / config.run_name / "rubrics_agentic-tools-contrast2.jsonl"}
-    if source in {"agentic-tools-contrast5", "agentic-tools-contrast6"}:
+    if source in {"agentic-tools-contrast5", "agentic-tools-contrast6", "agentic-tools-contrast7"}:
         return source, {"base_path": Path(config.runs_dir) / config.run_name / "rubrics_agentic-tools.jsonl"}
     return source, {}
 

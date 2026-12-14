@@ -8,6 +8,7 @@ from . import contrast4 as _contrast4  # noqa: F401
 from . import contrast_guard as _contrast_guard  # noqa: F401
 from . import contrast5 as _contrast5  # noqa: F401
 from . import contrast6 as _contrast6  # noqa: F401
+from . import contrast7 as _contrast7  # noqa: F401
 
 __all__ = [
     "GenerationResult",

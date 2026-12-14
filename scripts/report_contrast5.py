@@ -22,15 +22,23 @@ import report_contrast4 as RC4  # noqa: E402
 import run_contrast4 as R4  # noqa: E402
 from harness.generators.contrast4 import _ITEM  # noqa: E402
 from harness.generators.contrast5 import ARM, BANDS, BASE  # noqa: E402
+from harness.generators import contrast7 as C7  # noqa: E402
 from harness.rubricbench import score  # noqa: E402
 from harness.schema import Category, Polarity, Rubric, detect_polarity  # noqa: E402
 from rubric_grounding import instance_anchors  # noqa: E402
 
-V2, V4, V6 = "agentic-tools-contrast2", "agentic-tools-contrast4", "agentic-tools-contrast6"
+V2, V4, V6, V7 = ("agentic-tools-contrast2", "agentic-tools-contrast4", "agentic-tools-contrast6",
+                  "agentic-tools-contrast7")
 CANDIDATES = {ARM: ("results/contrast5_zw_cz", "runs/contrast5_audit200"),
-              V6: ("results/contrast6_zw_cz", "runs/contrast6_audit200")}
+              V6: ("results/contrast6_zw_cz", "runs/contrast6_audit200"),
+              V7: ("results/contrast7_zw_cz", "runs/contrast7_audit200")}
 # contrast6 onwards: (4) and (7) use the refined measures below, fixed before contrast6 ran.
 REFINED_GATE = {V6}
+# contrast7 is gated on the rubric_judge_audit.md structure instead (audit_gate below).
+AUDIT_GATE = {V7}
+GENERIC_STYLE_RE = C7.GENERIC_STYLE_RE
+CONCLUSION_RE = re.compile(r"\b(final|conclu\w*|select\w*|choos\w*|answer\w*|as the|as its|as a|culprit|diagnos\w*)\b",
+                           re.I)
 DEV = {  # name -> (verdicts, judged rubric text)
     "baseline": ("results/contrast3_zw_cz/dec04/baseline_verdicts.jsonl",
                  "results/rubricbench_glm53/baseline_rubrics.json"),
@@ -46,15 +54,6 @@ DEV = {  # name -> (verdicts, judged rubric text)
           "results/contrast5_zw_cz/dev/agentic-tools-contrast5_rubrics.json"),
 }
 AVOID_OPENING = ("avoid", "does not", "do not", "doesn't", "never", "refrain", "decline", "without", "no ")
-# The STYLE_TERMS substring list also matches clinical and physical senses ("clinical presentation",
-# "anatomical structure", "flow rate", "muscle tone"); this one names what a response should look like.
-GENERIC_STYLE_RE = re.compile(
-    r"\b(concise(ly|ness)?|succinct(ly|ness)?|brevity|verbos\w*|padding|filler|word[- ]count"
-    r"|(appropriate|reasonable|excessive|overall|response|answer) length|length of the (response|answer)"
-    r"|well[- ](organi[sz]ed|structured|formatted)|formatting|headings?|bullet(ed)?[- ](points?|lists?)"
-    r"|readab\w*|plain language|jargon|on[- ](topic|task)|stays? (focused|on (topic|task))|scope discipline"
-    r"|unrequested (background|detail|details|elaboration|content|padding|tangents?)"
-    r"|clear(ly)? (structured|organi[sz]ed|written|conclusion))\b", re.I)
 IDENT_RE = re.compile(r"[a-z]*\d[a-z0-9]*|\([a-h]\)")
 
 
@@ -193,6 +192,65 @@ def content_gate(base, cand, xb, xc, status, n, refined=None):
     }
 
 
+def core_stats(by_uid):
+    """How much of each checklist rides on the core answer, and how Pitfalls are phrased."""
+    rubrics = [items for items in by_uid.values() if items]
+    shares, n_ess, pit, concl, banned = [], 0, 0, 0, 0
+    for items in rubrics:
+        ess = [i for i in items if i["category"] == "Essential"]
+        positive = sum(abs(i["weight"]) for i in items if i["category"] != "Pitfall")
+        shares.append(sum(abs(i["weight"]) for i in ess) / positive if positive else 0.0)
+        n_ess += len(ess)
+        for i in items:
+            banned += bool(C7.NO_QUESTIONING_RE.search(i["description"]))
+            if i["category"] == "Pitfall":
+                pit += 1
+                concl += bool(CONCLUSION_RE.search(i["description"]))
+    return {"essential_per_question": round(n_ess / len(rubrics), 2),
+            "essential_weight_share": round(sum(shares) / len(shares), 3),
+            "pitfalls_phrased_as_conclusion_pct": round(100 * concl / pit, 1) if pit else None,
+            "criteria_penalizing_questioning_the_data": banned}
+
+
+def invariants_v7(base_items, items, meta):
+    if meta["repair_status"] != "patched":
+        return [] if items == base_items else ["fallback differs from agentic-tools"]
+    lim, errs = meta["limits"], []
+    count = Counter(i["category"] for i in items)
+    for i in items:
+        cat = Category(i["category"])
+        if abs(i["weight"]) not in range(C7.BANDS[cat][0], C7.BANDS[cat][1] + 1):
+            errs.append("weight outside band")
+        if cat is Category.PITFALL and detect_polarity(i["description"], cat)[0] is Polarity.NEGATIVE:
+            errs.append("failure-phrased Pitfall")
+    if (len(items) > lim["max_final_items"] or not 1 <= count["Essential"] <= lim["max_essential"]
+            or not lim["min_pitfalls"] <= count["Pitfall"] <= lim["max_pitfalls"]):
+        errs.append("outside structural limits")
+    return errs
+
+
+def audit_gate(dom, base, cand, rb, rc, xb, xc, cb, cc, status, n):
+    """The rubric_judge_audit.md structure, per domain, fixed before contrast7 ran."""
+    def gap(m):
+        a, b = m.get("mean_criteria_longest_quartile"), m.get("mean_criteria_shortest_quartile")
+        return a - b if a is not None and b is not None else None
+
+    science = dom == "rar_science"
+    return {
+        "core_answer_carries_the_score": (cc["essential_per_question"] <= (2.0 if science else 1.6)
+                                          and cc["essential_weight_share"] >= (0.45 if science else 0.5)),
+        "duplicates_halved": rc["questions_with_unanchored_duplicate_pct"]
+                             <= 0.5 * rb["questions_with_unanchored_duplicate_pct"],
+        "style_not_increased": rc["generic_style_pct"] <= rb["generic_style_pct"] + 1,
+        "pitfall_layer_kept": (xc["questions_with_pitfall_pct"] >= xb["questions_with_pitfall_pct"] - 5
+                               and cc["criteria_penalizing_questioning_the_data"] == 0),
+        "still_adaptive": ((cand.get("corr_criteria_vs_reference_chars") or -1) >= 0.15
+                           and (gap(cand) or 0) >= 0.5),
+        "fallback_at_most_10pct": status["invalid_patch"] <= 0.10 * n,
+        "anchoring_kept": cand["anchor_grounded_pct"] >= base["anchor_grounded_pct"] - 5,
+    }
+
+
 def pilot_report(arm, pilot):
     ex = RC4.indexed(RC4.rows(ROOT / pilot / "examples.jsonl"))
     cand = RC4.load_pilot_records(ROOT / pilot, arm, ex)
@@ -209,15 +267,22 @@ def pilot_report(arm, pilot):
             by_arm[name] = {u: export_items(records[u]["rubric"]) for u in subset}
         meta = {u: cand[u]["rubric"]["meta"] for u in subset}
         status = Counter(m["repair_status"] for m in meta.values())
-        violations = {u: e for u in subset if (e := invariants(by_arm[BASE][u], by_arm[arm][u], meta[u]))}
+        check = invariants_v7 if arm in AUDIT_GATE else invariants
+        violations = {u: e for u in subset if (e := check(by_arm[BASE][u], by_arm[arm][u], meta[u]))}
         with_base = [u for u in subset if meta[u]["repair_status"] == "patched"]
         records = {name: [{**subset[u], "rubric": rows[u]} for u in sorted(subset)] for name, rows in by_arm.items()}
         metrics = {name: RC4.measure(recs, name, rare) for name, recs in records.items()}
         refined = {name: refined_measures(recs, rare) for name, recs in records.items()}
         layers = {name: layer_stats(rows) for name, rows in by_arm.items()}
-        gate = content_gate(metrics[BASE], metrics[arm], layers[BASE], layers[arm], status, len(subset),
-                            (refined[BASE], refined[arm]) if arm in REFINED_GATE else None)
+        cores = {name: core_stats(rows) for name, rows in by_arm.items()}
+        if arm in AUDIT_GATE:
+            gate = audit_gate(dom, metrics[BASE], metrics[arm], refined[BASE], refined[arm], layers[BASE],
+                              layers[arm], cores[BASE], cores[arm], status, len(subset))
+        else:
+            gate = content_gate(metrics[BASE], metrics[arm], layers[BASE], layers[arm], status, len(subset),
+                                (refined[BASE], refined[arm]) if arm in REFINED_GATE else None)
         gate["hard_invariants"] = not violations
+        issues = {u: meta[u]["data_issue"] for u in with_base if meta[u].get("data_issue")}
         edits = Counter(i.get("provenance", {}).get("edit") for u in with_base
                         for i in cand[u]["rubric"]["items"])
         out[dom] = {"n": len(subset), "repair_status": dict(status),
@@ -227,8 +292,11 @@ def pilot_report(arm, pilot):
                     "item_edits_in_patched": dict(edits),
                     "items_vs_base_in_patched": round(sum(len(by_arm[arm][u]) for u in with_base)
                                                       / max(1, sum(len(by_arm[BASE][u]) for u in with_base)), 3),
-                    "metrics": metrics, "refined_measures": refined, "layers": layers, "violations": violations,
-                    "gate_measures": "refined" if arm in REFINED_GATE else "original", "content_gate": gate}
+                    "metrics": metrics, "refined_measures": refined, "layers": layers, "core": cores,
+                    "data_issues": {"n": len(issues), "examples": dict(list(issues.items())[:8])},
+                    "violations": violations, "content_gate": gate,
+                    "gate_measures": ("audit" if arm in AUDIT_GATE else "refined" if arm in REFINED_GATE
+                                      else "original")}
     return out
 
 
@@ -277,6 +345,11 @@ def main(argv=None):
                       f"  dupQ% {x['questions_with_a_duplicate_pct']:5.1f} (unanchored {rf[name]['questions_with_unanchored_duplicate_pct']:5.1f})"
                       f"  r_ref {x.get('corr_criteria_vs_reference_chars')}  anchor% {x['anchor_grounded_pct']:5.1f}"
                       f"  style% {x['style_pct']:4.1f} (generic {rf[name]['generic_style_pct']:4.1f})")
+                c = r["core"][name]
+                print(f"  {'':30s} Ess/q {c['essential_per_question']}  Ess weight share {c['essential_weight_share']}"
+                      f"  Pitfalls as conclusions {c['pitfalls_phrased_as_conclusion_pct']}%"
+                      f"  anti-questioning items {c['criteria_penalizing_questioning_the_data']}")
+            print(f"  data issues flagged: {r['data_issues']['n']}")
             print(f"  gate ({r['gate_measures']} measures):", r["content_gate"])
     if "dev" in report and "pilot" in report:
         content = all(all(r["content_gate"].values()) for r in report["pilot"].values())

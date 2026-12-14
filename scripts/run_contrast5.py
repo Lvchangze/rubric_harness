@@ -32,6 +32,7 @@ from harness import rubricbench as RB  # noqa: E402
 from harness.generators.contrast4 import parse_bench_checklist  # noqa: E402
 from harness.generators.contrast5 import ARM, BASE, revise_rubric  # noqa: E402
 from harness.generators.contrast6 import revise_rubric_v6  # noqa: E402
+from harness.generators.contrast7 import revise_rubric_v7  # noqa: E402
 from harness.schema import Rubric  # noqa: E402
 
 MODEL = R4.MODEL
@@ -40,6 +41,8 @@ VARIANTS = {
     ARM: (revise_rubric, "results/contrast5_zw_cz", "runs/contrast5_audit200", True, ()),
     "agentic-tools-contrast6": (revise_rubric_v6, "results/contrast6_zw_cz", "runs/contrast6_audit200", False,
                                 ("harness/generators/contrast6.py",)),
+    "agentic-tools-contrast7": (revise_rubric_v7, "results/contrast7_zw_cz", "runs/contrast7_audit200", False,
+                                ("harness/generators/contrast7.py",)),
 }
 REVISE, WITH_CONTROL = revise_rubric, True
 OUT = ROOT / "results/contrast5_zw_cz"

@@ -416,6 +416,52 @@ written after contrast5's pilot and so cannot count as a registered test.
 `registered_gate_passed: false`. Nothing about RubricBench changes: dev
 371/600 is not a demonstrated win over baseline, and no holdout was read.
 
+## Audit-shaped rewrite (`contrast7`, 2026-12-14): before evaluation
+
+Motivated by `rubric_judge_audit.md`, an RL-side audit of judged rubrics.
+It finds that rubrics hard-code the reference (exact names, background
+facts, mechanisms, every step), split one fact into several items, carry
+near-synonymous style items, force the reference's answer when the
+question's own data are inconsistent, are intolerant of equivalent forms
+and sign conventions, and word Pitfalls so that merely mentioning an
+alternative is penalized. Same base (agentic-tools), task notes and patch
+format as contrast5; a new prompt asks for one core-answer Essential per
+requested result naming its accepted answer set, the key evidence merged
+into one Important, the key law or formula in one or two, at most one key
+intermediate result (Important 2-4), at most two Optional items for
+mechanism, background or format with at most one about style, and
+Pitfalls only of the form "Avoids giving X as the final answer". When the
+data are inconsistent the Essential item rewards finding that, and the
+reference's value moves to a conditional Optional; contested questions
+accept each defensible conclusion. A `data_issue` note is recorded.
+Deterministic checks: at most 8 criteria; 1-3 Essential carrying ≥ 40% of
+the positive weight; Pitfalls between 1 (when the base has one and ≥ 4
+items, else 0) and 2; at most one generic style criterion; no criterion
+that penalizes questioning the data, options or premise. One retry with
+the reason, otherwise agentic-tools unchanged.
+
+This moves toward fewer criteria, as the audit recommends. That trades
+against the earlier concern about too few criteria, so adaptivity is gated.
+
+Rules, fixed before running:
+- Dev criterion: forward correct strictly above the stored baseline (366)
+  and the contrast5-session rejudge (368).
+- Content gate on the same 200 RaR UIDs, per domain, against agentic-tools
+  on those UIDs: (1) mean Essential per question ≤ 1.6 (medicine) / 2.0
+  (science) and mean Essential share of positive weight ≥ 0.50 / 0.45;
+  (2) duplicates halved on the refined measure (4′); (3) generic style
+  ≤ base + 1 pp (7′); (4) share of questions with a Pitfall ≥ base − 5 pp,
+  and no criterion that penalizes questioning the data; (5) still adaptive:
+  r(count, reference length) ≥ 0.15 and longest-minus-shortest quartile
+  gap ≥ 0.5; (6) invalid-patch fallback ≤ 10%; (7) anchoring ≥ base − 5 pp;
+  (8) no hard-invariant violation. Reported but not gated: mean criteria,
+  Pitfall phrasing, and the `data_issue` notes, of which a sample is read.
+- A full-train export needs both. The endpoint is reclaimed after an hour
+  without requests, so full-train generation may start speculatively;
+  nothing is exported unless both pass. A user override, as for contrast5,
+  would be recorded as one.
+- Holdout rule unchanged. 1 of 3 spent.
+
 ## If a later run does spend one
 
 Record, before reading the result: which of the three this is, the exact

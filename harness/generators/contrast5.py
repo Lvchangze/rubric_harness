@@ -95,8 +95,8 @@ def _fallback(base: Rubric, status: str, reason: str = "", *, arm: str = ARM) ->
                                      "repair_status": status, "reason": reason[:300], "repair_calls": 0})
 
 
-def apply_revision(base: Rubric, raw: Any, lim: dict[str, int], *, arm: str = ARM) -> Rubric:
-    """All-or-nothing: every base ID is accounted for once, and the structural floors hold."""
+def build_items(base: Rubric, raw: Any, *, arm: str = ARM, bands=BANDS) -> tuple[list[Criterion], list[int]]:
+    """Turn an ID-addressed patch into criteria ordered by category; every base ID is used exactly once."""
     if not isinstance(raw, dict) or not all(isinstance(raw.get(k), list) for k in ("groups", "drop", "add")):
         raise ValueError("expected groups, drop and add lists")
     if len(raw["add"]) > MAX_ADD:
@@ -121,7 +121,7 @@ def apply_revision(base: Rubric, raw: Any, lim: dict[str, int], *, arm: str = AR
         if len(desc) > max(4000, len(original.description) if original else 0) or parse_category_prefix(desc):
             raise ValueError("over-long or category-prefixed description")
         cat = _category(spec.get("category"))
-        lo, hi = BANDS[cat]
+        lo, hi = bands[cat]
         weight = spec.get("weight")
         weight = min(hi, max(lo, weight)) if type(weight) is int else hi
         if cat is Category.PITFALL and detect_polarity(desc, cat)[0] is Polarity.NEGATIVE:
@@ -151,9 +151,13 @@ def apply_revision(base: Rubric, raw: Any, lim: dict[str, int], *, arm: str = AR
     if len(used) != n:
         raise ValueError(f"IDs {sorted(set(range(1, n + 1)) - used)} are missing from the partition")
     keyed += [(n + k, make(spec, [])) for k, spec in enumerate(raw["add"], 1)]
-    items = [c for _, c in sorted(keyed, key=lambda kc: (ORDER.index(kc[1].category), kc[0]))]
+    return [c for _, c in sorted(keyed, key=lambda kc: (ORDER.index(kc[1].category), kc[0]))], dropped
 
-    m = len(items)
+
+def apply_revision(base: Rubric, raw: Any, lim: dict[str, int], *, arm: str = ARM) -> Rubric:
+    """All-or-nothing: every base ID is accounted for once, and the structural floors hold."""
+    items, dropped = build_items(base, raw, arm=arm)
+    n, m = len(base), len(items)
     count = {cat: sum(c.category is cat for c in items) for cat in ORDER}
     if len({c.description.strip().casefold() for c in items}) != m:
         raise ValueError("two criteria have the same description")
@@ -179,10 +183,11 @@ def apply_revision(base: Rubric, raw: Any, lim: dict[str, int], *, arm: str = AR
 
 
 async def revise_rubric(engine: LLMEngine, question: str, base: Rubric, *, reference_answer: str = "",
-                        arm: str = ARM, system: str = REVISE_SYSTEM) -> Rubric:
+                        arm: str = ARM, system: str = REVISE_SYSTEM, limits_fn=limits,
+                        apply=apply_revision) -> Rubric:
     if not base.items:
         return _fallback(base, "empty", arm=arm)
-    lim = limits(base)
+    lim = limits_fn(base)
     calls, attempt, reason = 1, 0, ""
     try:
         notes = await task_contract(engine, question, reference_answer)
@@ -202,7 +207,7 @@ async def revise_rubric(engine: LLMEngine, question: str, base: Rubric, *, refer
             try:
                 raw = await engine.chat_json(prompt, system=system, expect="object", max_tokens=12288,
                                              tag=f"gen:{arm.removeprefix('agentic-tools-')}:revise")
-                result = apply_revision(base, raw, lim, arm=arm)
+                result = apply(base, raw, lim, arm=arm)
                 break
             except ValueError as exc:
                 reason = str(exc)
