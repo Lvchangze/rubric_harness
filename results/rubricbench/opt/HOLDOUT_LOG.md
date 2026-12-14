@@ -462,6 +462,20 @@ Rules, fixed before running:
   would be recorded as one.
 - Holdout rule unchanged. 1 of 3 spent.
 
+**Outcome (2026-12-14): release, no spend.** Dev 376/600 against 366 stored
+and 368 re-judged (jointly answered 56/44, p=0.27; 54/43, p=0.31), so the
+dev criterion passed; +20 over its agentic-tools base (59/38, p=0.042), +5
+over contrast5, −7 vs contrast2 and −14 vs contrast4 (both n.s.). Every
+content check passed in both domains: 4.71/5.66 criteria per question, 1.09/
+1.92 Essential carrying 0.56/0.65 of the positive weight, a Pitfall in
+99%/100% of questions with 89%/70% phrased as a wrong final answer, no
+duplicates beyond 1%, no style rise, r(count, reference length) 0.30/0.17,
+4%/3% fallbacks. The model flagged a data problem in 6/8 pilot questions
+(missing options, an undescribed biopsy, a garbled reference, an
+inconsistent redox stoichiometry). This is the first candidate in the family
+to pass its registered gate; the lead over baseline is not significant and
+the holdout rule is not met. Full-train generation and export started.
+
 ## If a later run does spend one
 
 Record, before reading the result: which of the three this is, the exact

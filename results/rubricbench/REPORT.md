@@ -38,6 +38,12 @@
 > contrast2/contrast4 少 12/19 题；两项内容检查未过，不发布。contrast6 把决定性要点
 > 设为 Essential，dev 降到 360/600，不发布。两版都未达到动用 holdout 的条件（1/3 已用）。
 
+> **2026-12-14：[contrast7](../contrast7_zw_cz/README.md)。** 按 RL 侧的
+> `rubric_judge_audit.md` 把 `agentic-tools` 改写成短而不重复的清单（核心答案 Essential
+> 并列出可接受答案集合、证据合并、Pitfall 只罚错误的最终答案、数据矛盾时奖励指出矛盾）。
+> dev 376/600（baseline 366，p=0.27；比基底多 20 题，p=0.042），内容检查两域全过，
+> 是这一系列里第一个按登记门槛通过的版本；领先 baseline 不显著，未动用 holdout。
+
 **产物与复现**
 
 | 文件 | 内容 |
