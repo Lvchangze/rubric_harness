@@ -498,7 +498,7 @@ AUC 只看排序，best-of-n 受并列和触顶影响，两者背离通常意味
 
 ### 6.0 训练用的 rubric 在哪（**先读这节，它决定你能不能直接开跑**）
 
-**直接用这十个文件**（每行自带题面和参考答案，拿来即用）：
+**直接用这十二个文件**（每行自带题面和参考答案，拿来即用）：
 
 ```
 exports/train/rar_medicine_baseline_glm53.jsonl                  16,028 行   对照组：论文式单次合成
@@ -506,16 +506,33 @@ exports/train/rar_medicine_agentic-tools_glm53.jsonl             16,028 行   �
 exports/train/rar_medicine_agentic-tools-contrast2_glm53.jsonl   16,028 行   实验组二：实验组一 + 对比阶段
 exports/train/rar_medicine_agentic-tools-contrast4_zw_cz.jsonl   16,028 行   实验组三：在实验组二上做定向修订
 exports/train/rar_medicine_agentic-tools-contrast5_zw_cz.jsonl   16,028 行   实验组四：直接在实验组一上做定向修订
+exports/train/rar_medicine_agentic-tools-contrast7_zw_cz.jsonl   16,028 行   实验组五：按 RL 审计改写实验组一
 exports/train/rar_science_baseline_glm53.jsonl                   12,692 行
 exports/train/rar_science_agentic-tools_glm53.jsonl              12,692 行
 exports/train/rar_science_agentic-tools-contrast2_glm53.jsonl    12,692 行
 exports/train/rar_science_agentic-tools-contrast4_zw_cz.jsonl    12,692 行
 exports/train/rar_science_agentic-tools-contrast5_zw_cz.jsonl    12,692 行
+exports/train/rar_science_agentic-tools-contrast7_zw_cz.jsonl    12,692 行
 ```
 
-五组按 `uid` 一一对应，每组 28,720 题，配对题的题面和参考答案逐字一致。
-前两组 2026-09-30 生成，第三组 2026-10-04 生成。第四组 2026-12-05、第五组 2026-12-14
+六组按 `uid` 一一对应，每组 28,720 题，配对题的题面和参考答案逐字一致。
+前两组 2026-09-30 生成，第三组 2026-10-04 生成。第四组 2026-12-05、第五组与第六组 2026-12-14
 分别与之前各组逐行复核并单独导出，未覆盖旧文件。
+
+**第六组 `agentic-tools-contrast7`** 用 `GLM-5.3-H20-zw-cz` 按 RL 侧审计（`rubric_judge_audit.md`）
+直接改写实验组一，不经过 contrast2：每个被要求的最终答案只留一条 Essential 并列出可接受答案集合，
+题干证据合并为 Important，背景与机制降为 Optional，Pitfall 只罚错误最终答案，题目数据自相矛盾时
+改为奖励指出矛盾，并由代码禁止"不得质疑数据/选项"的条目。27,542 题接受修订（95.9%：医学 15,423、
+科学 12,119），1,178 题修订无效、保留实验组一的 rubric；保留的 UID 和原因见
+`exports/train/agentic-tools-contrast7_zw_cz_retained.json`（其中 602 题因 Essential 正向权重
+不足 40% 被拒）。另有 2,046 题在修订时标记了 `data_issue`（医学 940、科学 1,106）。
+全量上医学/科学每题 4.80/5.82 条（条数仍随题目长度变化，长短四分位差 1.34/0.71），
+每题 Essential 1.14/1.95 条、承担 56.7%/64.3% 的正向权重，99.9%/99.0% 的题有 Pitfall
+（其中 90.7%/69.2% 写成"不得作为最终答案"），真重复的题降到 1.2%/0.9%，"不得质疑数据/选项"条目
+清零（0/0）。RubricBench dev 376/600（baseline 366，同轮重判 368，p=0.27；比实验组一多 20 题，
+p=0.042），未动用 holdout。这一组直接通过了事先登记的 dev 与内容门槛，无需覆盖
+（`registered_gate_passed: true`）。仍是 RL 实验组，不是已经证明优于 baseline 的 reward。
+见[评审与交付记录](results/contrast7_zw_cz/README.md)。
 
 **第五组 `agentic-tools-contrast5`** 用 `GLM-5.3-H20-zw-cz` 直接修订实验组一，不经过 contrast2：
 合并重复、按重要性重设类别和权重、删去或改写未被要求的条目，并由代码守住条数、Pitfall 层
@@ -558,7 +575,7 @@ RubricBench 上只对 STEM/CODE 补这 2 条；RaR 两个领域都有可核对�
 每行的 `generator_model` 字段记着具体是哪个），配置见 `configs/train_full.yaml`，
 原始产物在 `runs/train_full_glm53/`，重新导出用 `scripts/export_train_rubrics.py`。
 
-**这些文件不在 git 里**：单个 67MB 起，超出仓库既定的体积政策，
+**这些文件不在 git 里**：单个 56MB 起，超出仓库既定的体积政策，
 `examples.jsonl` 更是 107MB、直接越过 GitHub 单文件 100MB 硬上限。
 它们就在共享存储上这个 checkout 旁边，而你的训练任务本来也是在这套文件系统上读数。
 

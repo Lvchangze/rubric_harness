@@ -2,7 +2,7 @@
 
 ## 结论（2026-12-14）
 
-**dev 准则与内容门槛都通过，按登记规则发布；全量生成与导出进行中。不动用 holdout。**
+**dev 准则与内容门槛都通过，按登记规则发布；第六组 28,720 题已于 2026-12-14 23:00 核验并导出。不动用 holdout。**
 
 依据是 `rubric_judge_audit.md`（RL 侧对 judge 日志的审计）：rubric 把参考答案写死（指定
 名称、背景事实、每一步推导和机制）、同一事实拆成多条、近义的风格项反复出现、题目数据自相
@@ -65,8 +65,34 @@ Essential，没有出现 contrast2 那样的拉平。
 `scripts/release_contrast5.py --arm agentic-tools-contrast7`。逐题结果、试跑 rubric 和判定在
 共享存储（`summary.json`、`dev/`、`runs/contrast7_audit200/`），不进 git。
 
-## 全量交付
+## RL 第六组已交付（2026-12-14 23:00）
 
-`runs/train_contrast7_zw_cz/` 正在生成 28,720 题；完成后同一进程逐行与 baseline、agentic-tools、
-contrast2、contrast4 的导出核对 UID、题面、参考答案和领域，再导出到
-`exports/train/rar_{medicine,science}_agentic-tools-contrast7_zw_cz.jsonl`，导出后在此补充统计。
+- 医学 `exports/train/rar_medicine_agentic-tools-contrast7_zw_cz.jsonl`：16,028 题（56.1 MB）。
+- 科学 `exports/train/rar_science_agentic-tools-contrast7_zw_cz.jsonl`：12,692 题（58.2 MB）。
+- 保留原 rubric 的 UID 和原因：`exports/train/agentic-tools-contrast7_zw_cz_retained.json`；
+  [发布回执](agentic-tools-contrast7_release.json)（`registered_gate_passed: true`，无覆盖）。数据在共享存储，不进 git。
+
+共 28,720 个唯一 UID，全部非空。27,542 题（95.9%：医学 15,423、科学 12,119）接受修订；
+1,178 题（4.1%：医学 605、科学 573）修订无效、保留 `agentic-tools`，原因依次是 Essential
+正向权重占比不足 40%（602 题）、补丁格式或 ID 划分错误（422 题）、沿用的任务说明不完整
+（126 题）、Pitfall 数量越界（24 题）、条数超过 8 条（2 题）、风格条目超过 1 条（2 题）。
+在接受修订的题中，模型共标记了 2,046 题存在 `data_issue`（医学 940、科学 1,106）。
+导出前已逐行与前四组核对 UID、题面、参考答案、领域（导出后又与 contrast5 逐行复核），并核对
+保留名单中每题的 `rubric_list` 与 `agentic-tools` 完全一致，六组保持配对。
+
+全量 28,720 题上的结构（与其他组同题同算法）：
+
+| | 每题条数 | 长短四分位条数差 | 每题 Essential | Essential 权重占比 | 有 Pitfall 的题 | Pitfall 写成"不得作为最终答案" | 真重复的题 | 通用风格条目 | "不得质疑数据"条目 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 医学 agentic-tools | 8.62 | 3.07 | 2.00 | 0.431 | 95.3% | 61.1% | 5.9% | 0.0% | 6 |
+| 医学 contrast2 | 7.67 | 0.32 | 3.99 | 0.571 | 0.5% | 53.4% | 5.0% | 3.9% | 13 |
+| 医学 contrast5 | 7.71 | 2.91 | 1.42 | 0.407 | 99.9% | 62.2% | 2.3% | 0.0% | 4 |
+| 医学 **contrast7** | 4.80 | 1.34 | 1.14 | 0.567 | 99.9% | 90.7% | 1.2% | 0.1% | 0 |
+| 科学 agentic-tools | 8.79 | 2.69 | 2.57 | 0.526 | 88.3% | 30.7% | 9.7% | 0.0% | 3 |
+| 科学 contrast2 | 6.93 | 0.17 | 4.49 | 0.698 | 1.6% | 27.5% | 3.4% | 2.4% | 7 |
+| 科学 contrast5 | 8.82 | 1.97 | 2.42 | 0.512 | 99.6% | 31.6% | 3.4% | 0.1% | 2 |
+| 科学 **contrast7** | 5.82 | 0.71 | 1.95 | 0.643 | 99.0% | 69.2% | 0.9% | 0.2% | 0 |
+
+全量与 200 题试跑的分布基本一致：锚定率 93.1%/86.7%（agentic-tools 96.8%/88.7%），条数与
+参考答案长度的相关系数 0.33/0.20（contrast2 为 0.04/0.06）。原始产物在
+`runs/train_contrast7_zw_cz/`，重新导出用 `scripts/release_contrast5.py --arm agentic-tools-contrast7`。
